@@ -1,0 +1,15 @@
+{
+  "imports": {
+    "公示本席观影办法": ["video_home", 0],
+    "取得本轮画面工作区": ["video_layout", 0],
+    "核实本次播放申请": ["video_open", 3],
+    "按时交付下一帧": ["video_step", 0],
+    "结束音画交割": ["video_close", 0]
+  },
+  "exports": {
+    "将以太帧递交发送队列": ["long_tx", 3],
+    "从接收队列签收一帧": ["long_rx", 3],
+    "按席号登记分离式队列": ["long_queue", 3],
+    "先发布描述符再递增可用序号": ["long_publish", 1]
+  }
+}

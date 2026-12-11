@@ -1,0 +1,33 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include <stdio.h>
+
+uint64_t long_tx(uint64_t dev, uint64_t address, uint64_t length);
+uint64_t long_rx(uint64_t dev, uint64_t address, uint64_t length);
+uint64_t long_queue(uint64_t dev, uint64_t index, uint64_t queue);
+uint64_t long_publish(uint64_t queue);
+static inline uint64_t ticks(void) {
+    uint64_t v;
+    __asm__ volatile("rdtime %0" : "=r"(v));
+    return v;
+}
+static inline uint64_t millis(void) { return ticks()/10000; }
+void report(const char *format, ...) __attribute__((format(printf,1,2)));
+bool cancelled(void);
+void reset_cancel(void);
+uintptr_t virtio_device(uint32_t id);
+bool virtio_begin(uintptr_t base);
+int get_random(unsigned char *output, size_t length);
+int net_start(uint64_t dev, const uint8_t *mac);
+typedef void (*progress_fn)(size_t received, size_t total);
+int download(const char *url, uint8_t *dest, size_t limit, const char *referer, progress_fn progress);
+void video_progress(size_t received, size_t total);
+int fetch_video(const uint8_t *input, uint8_t **out);
+#define PERIOD 1024
+bool sound_open(void);
+void sound_close(void);
+int sound_progress(void);
+bool sound_push(const int16_t *samples);
+void keyboard_open(void);

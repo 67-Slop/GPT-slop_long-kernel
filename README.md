@@ -1,12 +1,38 @@
 # GPT-slop_long-kernel
 
-QEMU 启动外层龙语内核。外层和内层各运行一份龙语 RISC-V 模拟器，串口由当前层接收键盘输入。
+龙语内核运行在 QEMU RISC-V `virt` 机器上。外层可以播放 B 站公开视频、查询域名和启动内层龙语内核。
 
 ## 构建与运行
 
-需要 GNU Make、Python 3.10 或更新版本、同级 `GPT-slop_long` 仓库中的 `long_bin` 和 Rust 裸机目标。首次配置 Rust 目标可运行 `rustup target add riscv64imac-unknown-none-elf`。Ubuntu 可通过 `sudo apt install qemu-system-riscv qemu-system-gui` 安装 QEMU。
+需要 GNU Make、Python 3.10 或更新版本、Rust 和同级 `GPT-slop_long` 仓库中的 `long_bin`。播放器需要编译器支持 `--rv64gc` 和平台接口。
 
-运行 `make window` 打开 QEMU 窗口。点击串口区域，按 `Ctrl+Shift+V` 粘贴剪贴板内容，按回车提交。原有的 `Ctrl+Shift+Insert` 也可粘贴。快捷键由[窗口启动脚本](tools/window.py)为本次 QEMU 进程配置，需要支持 VTE 的 GTK 3 窗口。
+在 Ubuntu 上安装依赖后，在项目目录启动窗口。
+
+```sh
+sudo apt install build-essential qemu-system-riscv qemu-system-gui curl ca-certificates python3-pil fontconfig fonts-noto-cjk
+rustup target add riscv64imac-unknown-none-elf riscv64gc-unknown-none-elf
+make window
+```
+
+第一次构建播放器时，[构建脚本](media/deps.sh)下载并校验 FFmpeg、Mbed TLS、lwIP 和 jsmn。系统缺少裸机工具链时，脚本通过 `apt-get download` 获取交叉编译器、Binutils 和 Picolibc，解压到 `build/cross`。构建产物保存在 `build/`。纯串口模式用 `make run`，只需 IMAC 目标和基础工具。
+
+### 播放 B 站视频
+
+1. 点击 QEMU 窗口上方的 `serial0`，等到外层 `ttyS0>` 提示符。
+2. 输入 `play BV17x411w7KC` 或粘贴完整命令，按回车。支持 `Ctrl+Shift+V` 和 `Ctrl+Shift+Insert`。
+3. 切换到 `ramfb` 查看接收进度。视频收齐后自动播放，按 `q` 可取消接收或停止播放。
+
+完整链接可带 `?p=` 指定分集。以下命令播放第二集。
+
+```text
+play https://www.bilibili.com/video/BV17x411w7KC/?p=2
+```
+
+当前请求 B 站的低清晰度单文件 MP4，支持 H.264 和 AAC。文件上限为 384 MiB。需要登录、付费或只提供分离音视频流的内容暂不支持。无法播放时切回 `serial0` 查看原因。
+
+[播放调度](play.long)、[显示驱动](screen.long)和[网卡收发](net.long)由龙语实现。[媒体模块](media/)静态链接到客机，由客机完成 HTTPS 请求、MP4 解封装、音视频解码和声卡输出。检测到本地 PipeWire 套接字时，窗口默认使用原生 PipeWire，否则使用 PulseAudio。可用 `make window AUDIO=pa` 手动选择 PulseAudio。
+
+### 进入内层
 
 运行 `make run` 可以在当前终端用输入法或粘贴中文命令。等待对应提示符出现后再输入下一行。
 
@@ -31,12 +57,22 @@ ttyS0>
 
 | 命令 | 用途 |
 | --- | --- |
-| `make window` | 在图形窗口查看串口 |
+| `make window` | 构建并启动图形播放器和串口 |
+| `make player` | 构建 `build/player.elf` |
 | `make run` | 在当前终端查看串口，按 `Ctrl+A` 后按 `X` 退出 |
 | `make` | 构建 `build/boot.elf` |
 | `make check` | 检查外层和内层龙语源码 |
 
 默认优先使用同级 `GPT-slop_long` 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
+
+### 播放验证
+
+构建两个镜像后，下面的命令会在独立的 QEMU 进程中测试串口、DNS 和完整播放。播放测试从虚拟显示器采样，检查声卡录音、交付帧数、时长和播放后的网络响应，结束后删除临时画面和录音。
+
+```sh
+make build player
+LONG_TEST_DNS=1 LONG_TEST_VIDEO=BV17x411w7KC python3 -m unittest discover -s tests
+```
 
 ## 外层网卡
 

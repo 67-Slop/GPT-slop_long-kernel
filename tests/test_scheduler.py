@@ -66,6 +66,11 @@ class SchedulerTests(unittest.TestCase):
                 self.assertNotIn(b"[ping]", through(REPLY))
                 through(PROMPT)
 
+                qemu.stdin.write(b"play BV17x411w7KC\r\n")
+                self.assertIn(b"make window", through(PROMPT))
+                for typo in (b"pl", b"play", b"playX"):
+                    qemu.stdin.write(typo + b"\n")
+                    self.assertIn(REPLY, through(PROMPT))
                 lookup = b"nslookup www.bilibili.com"
                 qemu.stdin.write(b"nslookup www..bilibili.com\r\n")
                 through("[DNS] 请提供有效域名".encode())
@@ -86,6 +91,8 @@ class SchedulerTests(unittest.TestCase):
                     inner_reply = through(middle)
                     self.assertIn(REPLY, inner_reply)
                     self.assertNotIn(b"[DNS]", inner_reply)
+                    qemu.stdin.write(b"play BV17x411w7KC" + ending)
+                    self.assertIn(REPLY, through(middle))
                     for _ in range(2):
                         qemu.stdin.write(command + ending)
                         self.assertEqual(through(middle, 60).count(leaf), 1)

@@ -1,0 +1,215 @@
+#include "media.h"
+#include <stdarg.h>
+#include <string.h>
+#include <time.h>
+#include <sys/time.h>
+#include <stdlib.h>
+
+#define UART ((volatile uint8_t *)0x10000000UL)
+static int uart_put(char ch, FILE *file) {
+    (void)file;
+    if (ch == '\n') uart_put('\r', file);
+    while (!(UART[5] & 32)) {}
+    UART[0] = ch;
+    return 0;
+}
+
+static FILE output = FDEV_SETUP_STREAM(uart_put, NULL, NULL, _FDEV_SETUP_WRITE);
+FILE *const stdout = &output;
+FILE *const stderr = &output;
+FILE *const stdin = NULL;
+
+void report(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+    putchar('\n');
+}
+
+static bool stopped;
+static bool exit_key(void);
+void reset_cancel(void) { exit_key(); stopped = false; }
+bool cancelled(void) {
+    if (exit_key()) stopped = true;
+    if (UART[5] & 1) {
+        uint8_t key = UART[0];
+        if (key == 'q' || key == 3) stopped = true;
+    }
+    return stopped;
+}
+
+_Noreturn void _exit(int status) {
+    report("[播放] 内核运行库停驻 %d", status);
+    for (;;) __asm__ volatile("wfi");
+}
+
+int64_t mbedtls_ms_time(void) { return millis(); }
+int gettimeofday(struct timeval *tv, void *tz) {
+    (void)tz;
+    volatile uint32_t *clock = (volatile uint32_t *)0x101000UL;
+    uint64_t ns = clock[0];
+    ns |= (uint64_t)clock[1] << 32;
+    tv->tv_sec = ns / 1000000000;
+    tv->tv_usec = ns % 1000000000 / 1000;
+    return 0;
+}
+
+#define REG(dev, off) (*(volatile uint32_t *)((dev) + (off)))
+uintptr_t virtio_device(uint32_t id) {
+    for (uintptr_t base = 0x10001000; base <= 0x10008000; base += 4096) {
+        if (REG(base, 0) == 0x74726976 && REG(base, 4) == 2 && REG(base, 8) == id)
+            return base;
+    }
+    return 0;
+}
+
+bool virtio_begin(uintptr_t base) {
+    if (!base) return false;
+    REG(base, 0x70) = 0;
+    for (int i = 0; REG(base, 0x70); i++) if (i >= 1024) return false;
+    REG(base, 0x70) = 1;
+    REG(base, 0x70) = 3;
+    REG(base, 0x14) = 1;
+    if (!(REG(base, 0x10) & 1)) return false;
+    REG(base, 0x24) = 0;
+    REG(base, 0x20) = 0;
+    REG(base, 0x24) = 1;
+    REG(base, 0x20) = 1;
+    REG(base, 0x70) = 11;
+    return REG(base, 0x70) == 11;
+}
+
+int get_random(unsigned char *out, size_t length) {
+    static _Alignas(4096) uint8_t queue[4096];
+    static uintptr_t rng;
+    if (!rng) {
+        uintptr_t base = virtio_device(4);
+        if (!virtio_begin(base) || !long_queue(base, 0, (uintptr_t)queue)) return -1;
+        REG(base, 0x70) = 15;
+        rng = base;
+    }
+    while (length) {
+        size_t count = length > 256 ? 256 : length;
+        *(uint32_t *)(queue + 8) = count;
+        uint16_t next = long_publish((uintptr_t)queue);
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        REG(rng, 0x50) = 0;
+        uint64_t start = millis();
+        while (*(volatile uint16_t *)(queue + 66) != next) {
+            if (millis() - start > 2000) { rng = 0; return -1; }
+        }
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        size_t n = *(uint32_t *)(queue + 72 + 8 * ((next - 1) & 1));
+        if (!n || n > count) return -1;
+        memcpy(out, queue + 128, n);
+        out += n;
+        length -= n;
+    }
+    return 0;
+}
+
+// The distributed RV64GC Rust compiler-rt includes soft-float byte-swap objects.
+uint32_t __bswapsi2(uint32_t x) {
+    return (x >> 24) | ((x >> 8) & 0xff00) | ((x << 8) & 0xff0000) | (x << 24);
+}
+
+// No filesystem is mounted. Libavformat reads MP4 through custom AVIO only.
+#include <errno.h>
+#include <unistd.h>
+#include <sys/times.h>
+#include <fcntl.h>
+int open(const char *path, int flags, ...) {
+    (void)path; (void)flags;
+    errno = ENOENT;
+    return -1;
+}
+int close(int fd) { (void)fd; errno = EBADF; return -1; }
+ssize_t read(int fd, void *buf, size_t n) {
+    (void)fd; (void)buf; (void)n;
+    errno = EBADF;
+    return -1;
+}
+ssize_t write(int fd, const void *buf, size_t n) {
+    if (fd != 1 && fd != 2) { errno = EBADF; return -1; }
+    for (size_t i=0;i<n;i++) uart_put(((const char *)buf)[i], &output);
+    return n;
+}
+off_t lseek(int fd, off_t pos, int whence) {
+    (void)fd; (void)pos; (void)whence;
+    errno = ESPIPE;
+    return -1;
+}
+clock_t times(struct tms *out) {
+    clock_t now = millis() * CLOCKS_PER_SEC / 1000;
+    if (out) *out = (struct tms){ .tms_utime=now };
+    return now;
+}
+
+// Picolibc's optional hook must resolve within the RV64 medany address range.
+char *_user_strerror(int n, int internal, int *err) {
+    (void)n; (void)internal;
+    if (err) *err = EINVAL;
+    return NULL;
+}
+
+// The GTK graphics tab routes key events through a virtio input device.
+// Keep enough buffers posted for a complete EV_KEY + SYN_REPORT batch.
+#define KEYS 32
+static struct {
+    struct { uintptr_t addr; uint32_t len; uint16_t flags, next; } desc[KEYS];
+    uint16_t flags;
+    volatile uint16_t avail;
+    uint16_t ids[KEYS];
+    uint16_t unused;
+    volatile uint16_t used;
+    struct { uint32_t id, len; } replies[KEYS];
+    volatile struct { uint16_t type, code; int32_t value; } events[KEYS];
+} keys;
+static uintptr_t keyboard;
+static uint16_t consumed;
+void keyboard_open(void) {
+    keyboard = virtio_device(18);
+    if (!virtio_begin(keyboard)) { keyboard = 0; return; }
+    REG(keyboard,0x30) = 0;
+    if (REG(keyboard,0x34) < KEYS) { keyboard = 0; return; }
+    REG(keyboard,0x38) = KEYS;
+    REG(keyboard,0x80) = (uintptr_t)keys.desc;
+    REG(keyboard,0x84) = 0;
+    REG(keyboard,0x90) = (uintptr_t)&keys.flags;
+    REG(keyboard,0x94) = 0;
+    REG(keyboard,0xa0) = (uintptr_t)&keys.unused;
+    REG(keyboard,0xa4) = 0;
+    keys.flags = 1;
+    for (int i=0; i<KEYS; i++) {
+        keys.desc[i].addr = (uintptr_t)&keys.events[i];
+        keys.desc[i].len = sizeof keys.events[i];
+        keys.desc[i].flags = 2;
+        keys.ids[i] = i;
+    }
+    keys.avail = KEYS;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    REG(keyboard,0x44) = 1;
+    REG(keyboard,0x70) = 15;
+    REG(keyboard,0x50) = 0;
+}
+
+static bool exit_key(void) {
+    bool stop = false;
+    if (!keyboard || consumed == keys.used) return false;
+    uint16_t end = keys.used;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    while (consumed != end) {
+        unsigned i = consumed++ % KEYS;
+        uint32_t id = keys.replies[i].id;
+        if (id >= KEYS) { keyboard = 0; return false; }
+        if (keys.events[id].type == 1 && keys.events[id].code == 16 && keys.events[id].value == 1)
+            stop = true;
+        keys.ids[i] = id;
+    }
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    keys.avail = consumed + KEYS;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    REG(keyboard,0x50) = 0;
+    return stop;
+}

@@ -3,6 +3,12 @@
 LONG_BIN ?= $(if $(wildcard ../GPT-slop_long/long_bin),../GPT-slop_long/long_bin,long_bin)
 QEMU ?= qemu-system-riscv64
 ELF := build/boot.elf
+PLAYER := build/player.elf
+CORE := uart.long net.long ipv4.long icmp.long udp.long dns.long command.long vm.long
+MEDIA := build/media
+AUDIO ?= $(if $(wildcard $(XDG_RUNTIME_DIR)/pipewire-0),pipewire,pa)
+MEDIA_FLAGS := -device ramfb -device virtio-rng-device -device virtio-keyboard-device \
+    -audiodev $(AUDIO),id=longsound -device virtio-sound-device,streams=1,audiodev=longsound
 VIRT_FLAGS := -machine virt -smp 1 -m 128M -bios default
 NET_FLAGS := -global virtio-mmio.force-legacy=false -netdev user,id=longnet,net=10.0.2.0/24,host=10.0.2.2,dns=10.0.2.3 -device virtio-net-device,netdev=longnet
 compiler := $(shell command -v "$(LONG_BIN)" 2>/dev/null)
@@ -11,7 +17,7 @@ compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compil
 .PHONY: build run window check
 build: $(ELF)
 
-build/kernel.long: uart.long net.long ipv4.long icmp.long udp.long dns.long command.long vm.long boot.long
+build/kernel.long: $(CORE) console.long boot.long
 	@mkdir -p "$(@D)"
 	cat $^ > "$@"
 
@@ -45,10 +51,47 @@ $(ELF): build/kernel.long build/guest.img build/platform/runtime.rs build/platfo
 run: $(ELF)
 	"$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) -nographic -kernel "$<"
 
-window: $(ELF)
-	python3 tools/window.py "$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) -name "GPT-slop_long - ttyS0" -nodefaults \
-		-display gtk,show-tabs=off -monitor none -serial vc -kernel "$<"
+build/player.long: $(CORE) screen.long play.long boot.long
+	@mkdir -p "$(@D)"
+	cat $^ > "$@"
 
-check: build/kernel.long build/middle.long
+$(MEDIA)/platform/runtime.rs: platform/runtime.rs media/entry.S platform/guest.rs platform/dma.rs
+	@mkdir -p "$(@D)"
+	sed '/^\.Lenter:/r media/entry.S' platform/runtime.rs > "$@"
+	cat platform/guest.rs platform/dma.rs >> "$@"
+
+$(MEDIA)/platform/abi.json: media/abi.json
+	@mkdir -p "$(@D)"
+	cp "$<" "$@"
+
+$(MEDIA)/.sources: media/deps.sh
+	bash media/deps.sh fetch
+	touch "$@"
+
+$(MEDIA)/.ffmpeg: $(MEDIA)/.sources
+	bash media/deps.sh ffmpeg
+	touch "$@"
+
+$(MEDIA)/.mbedtls: $(MEDIA)/.sources media/tls_config.h
+	bash media/deps.sh mbedtls
+	touch "$@"
+
+$(MEDIA)/platform/kernel.ld: $(MEDIA)/.ffmpeg $(MEDIA)/.mbedtls $(wildcard media/*.[ch] media/arch/*.h) \
+                            media/kernel.ld media/Makefile media/panel.py /etc/ssl/certs/ca-certificates.crt
+	$(MAKE) -f media/Makefile link
+
+$(PLAYER): build/player.long build/guest.img $(MEDIA)/platform/runtime.rs $(MEDIA)/platform/kernel.ld \
+           $(MEDIA)/platform/abi.json Makefile $(compiler) $(compiler_src)
+	LONG_GUEST_IMAGE="$(abspath build/guest.img)" "$(LONG_BIN)" build --target qemu-rv64 --rv64gc --platform-dir $(MEDIA)/platform "$<" -o "$@"
+
+.PHONY: player
+player: $(PLAYER)
+
+window: $(PLAYER)
+	python3 tools/window.py "$(QEMU)" -machine virt -smp 1 -m 512M -bios default $(NET_FLAGS) $(MEDIA_FLAGS) \
+		-name "GPT-slop_long" -nodefaults -display gtk,show-tabs=on -monitor none -serial vc -kernel "$<"
+
+check: build/kernel.long build/middle.long build/player.long
 	"$(LONG_BIN)" check --target qemu-rv64 "$<"
 	"$(LONG_BIN)" check --target qemu-rv64 build/middle.long
+	"$(LONG_BIN)" check --target qemu-rv64 --platform-dir media build/player.long

@@ -1,0 +1,25 @@
+#pragma once
+#define NO_SYS 1
+#define SYS_LIGHTWEIGHT_PROT 0
+#define LWIP_SOCKET 0
+#define LWIP_NETCONN 0
+#define LWIP_IPV6 0
+#define LWIP_DNS 1
+#define LWIP_DHCP 0
+#define LWIP_STATS 0
+#define LWIP_NETIF_HOSTNAME 0
+#define LWIP_TIMERS 1
+#define LWIP_IGMP 0
+#define IP_FRAG 0
+#define IP_REASSEMBLY 0
+#define MEM_LIBC_MALLOC 1
+#define MEMP_MEM_MALLOC 1
+#define MEM_ALIGNMENT 8
+#define TCP_MSS 1460
+#define LWIP_WND_SCALE 1
+#define TCP_RCV_SCALE 3
+#define TCP_WND (256 * 1024)
+#define TCP_SND_BUF (16 * TCP_MSS)
+#define TCP_QUEUE_OOSEQ 1
+#define LWIP_NETIF_TX_SINGLE_PBUF 1
+#define PBUF_POOL_BUFSIZE 1600

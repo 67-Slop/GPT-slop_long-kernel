@@ -1,6 +1,6 @@
 # GPT-slop_long-kernel
 
-单核 RISC-V 开机示例。在 QEMU `virt` 上，OpenSBI 将控制权交给内核，内核从 UART0 输出 [boot.long](boot.long) 中的开机通报，随后停驻。
+单核 RISC-V 开机示例。在 QEMU `virt` 上，OpenSBI 将控制权交给内核，内核从 UART0 输出 [boot.long](boot.long) 中的开机通报，随后进入串口收发行循环。
 
 ## 构建与运行
 
@@ -11,13 +11,15 @@ rustup target add riscv64imac-unknown-none-elf
 sudo apt install qemu-system-riscv qemu-system-gui
 ```
 
-在项目目录执行 `make window`，会先构建内核，再打开名为 `GPT-slop_long - ttyS0` 的 QEMU 窗口。窗口直接显示客机 UART0 的输出。OpenSBI 的固件信息后会出现内核的开机笔录，最后一条是：
+在项目目录执行 `make window`，会先构建内核，再打开名为 `GPT-slop_long - ttyS0` 的 QEMU 窗口。窗口直接显示客机 UART0 的输出。开机后点击串口区域，在 `ttyS0> ` 后输入一行，按回车。示例交互如下：
 
 ```text
-[待机] 现由本核原地等候。需要注意的是，等候本身已经开始，进展仍以没有进展为准。
+ttyS0> 在吗？
+本核已逐字退还原件。阁下手里那份叫回显，本核手里这份叫收悉，理解情况另案核实。
+ttyS0>
 ```
 
-内核随后停驻。关闭窗口即可退出 QEMU。
+正文逐字节原样回显，每个行尾触发一条固定应答。支持 CR、LF 和 CRLF。关闭窗口即可退出 QEMU。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -30,6 +32,6 @@ sudo apt install qemu-system-riscv qemu-system-gui
 
 ## 项目文件
 
-- [boot.long](boot.long) 包含龙语入口、串口驱动和开机通报。驱动读取 UART0 的线路状态寄存器，等待发送保持寄存器可写，再发送一个字节。正文按 UTF-8 字节发送，行末追加 CR、LF。故障通报也使用这条路径。
+- [boot.long](boot.long) 包含龙语入口、串口收发驱动和交互循环。接收端轮询就绪位，读取一个字节后决定回显或签收整行。驱动读取 UART0 的线路状态寄存器，等待发送保持寄存器可写，再发送一个字节。正文按 UTF-8 字节发送，行末追加 CR、LF。故障通报也使用这条路径。
 - [platform/runtime.rs](platform/runtime.rs) 设置栈、清零 BSS，并提供单字节 volatile 读写和 CPU 停驻原语。
 - [platform/kernel.ld](platform/kernel.ld) 将入口放在 `0x80200000`，为单核 QEMU 配置内存布局。

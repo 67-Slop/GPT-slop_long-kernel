@@ -18,7 +18,11 @@ make window
 
 ### 保存并读回文件
 
-运行 `make run`，或运行 `make window` 并切到 `serial0`。在外层 `ttyS0>` 逐行输入以下命令。
+运行 `make tty-window` 直接打开 QEMU 串口窗口，无需构建播放器。点击 `serial0` 的黑色区域，等待 `ttyS0>` 出现，输入命令或用 `Ctrl+Shift+V` 粘贴，按回车执行。
+
+`make run`、`make tty-window` 和 `make window` 共用 `longfs.img`。切换前先退出当前实例。终端版按 `Ctrl+A` 再按 `X`，窗口版直接关闭窗口。
+
+在外层 `ttyS0>` 逐行输入以下命令。
 
 ```text
 write hello.txt 你好，龙语
@@ -26,9 +30,9 @@ ls
 cat hello.txt
 ```
 
-看到“已写入并刷盘”后，按 `Ctrl+A` 再按 `X` 退出终端版，或关闭 QEMU 窗口。重新启动后输入 `cat hello.txt`，应显示 `你好，龙语`。
+看到“已写入并刷盘”后，退出并重新启动，输入 `cat hello.txt`，应显示 `你好，龙语`。
 
-两个入口共用项目根目录的 `longfs.img`，首次启动时自动创建。重新编译会保留文件。退出 QEMU 后可复制这个镜像备份，删除镜像会丢失所有文件。
+首次启动时会在项目根目录自动创建 `longfs.img`。重新编译会保留文件。退出 QEMU 后可复制这个镜像备份，删除镜像会丢失所有文件。
 
 - `write` 创建文件或覆盖同名文件。省略正文会写入空文件。
 - `ls` 列出文件名，`cat` 显示文件内容。
@@ -78,6 +82,7 @@ ttyS0>
 
 | 命令 | 用途 |
 | --- | --- |
+| `make tty-window` | 构建串口版内核并打开 QEMU 串口窗口 |
 | `make window` | 构建并启动图形播放器和串口 |
 | `make player` | 构建 `build/player.elf` |
 | `make run` | 在当前终端查看串口，按 `Ctrl+A` 后按 `X` 退出 |

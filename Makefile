@@ -9,13 +9,14 @@ MEDIA := build/media
 AUDIO ?= $(if $(wildcard $(XDG_RUNTIME_DIR)/pipewire-0),pipewire,pa)
 MEDIA_FLAGS := -device ramfb -device virtio-rng-device -device virtio-keyboard-device \
     -audiodev $(AUDIO),id=longsound -device virtio-sound-device,streams=1,audiodev=longsound
+GTK_FLAGS := -name "GPT-slop_long" -nodefaults -display gtk,show-tabs=on -monitor none -serial vc
 VIRT_FLAGS := -machine virt -smp 1 -m 128M -bios default
 DISK_FLAGS := -drive if=none,id=longdisk,format=raw,file=longfs.img -device virtio-blk-device,drive=longdisk
 NET_FLAGS := -global virtio-mmio.force-legacy=false -netdev user,id=longnet,net=10.0.2.0/24,host=10.0.2.2,dns=10.0.2.3 -device virtio-net-device,netdev=longnet
 compiler := $(shell command -v "$(LONG_BIN)" 2>/dev/null)
 compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compiler.py))
 
-.PHONY: build run window check
+.PHONY: build run tty-window window check
 build: $(ELF)
 
 build/kernel.long: $(CORE) console.long boot.long
@@ -55,6 +56,9 @@ longfs.img:
 run: $(ELF) longfs.img
 	"$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) $(DISK_FLAGS) -nographic -kernel "$<"
 
+tty-window: $(ELF) longfs.img
+	python3 tools/window.py "$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) $(DISK_FLAGS) $(GTK_FLAGS) -kernel "$<"
+
 build/player.long: $(CORE) screen.long play.long boot.long
 	@mkdir -p "$(@D)"
 	cat $^ > "$@"
@@ -93,7 +97,7 @@ player: $(PLAYER)
 
 window: $(PLAYER) longfs.img
 	python3 tools/window.py "$(QEMU)" -machine virt -smp 1 -m 512M -bios default $(NET_FLAGS) $(DISK_FLAGS) $(MEDIA_FLAGS) \
-		-name "GPT-slop_long" -nodefaults -display gtk,show-tabs=on -monitor none -serial vc -kernel "$<"
+		$(GTK_FLAGS) -kernel "$<"
 
 check: build/kernel.long build/middle.long build/player.long
 	"$(LONG_BIN)" check --target qemu-rv64 "$<"

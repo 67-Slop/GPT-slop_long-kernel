@@ -17,11 +17,13 @@ REPLY = "本核已逐字退还原件。".encode()
 
 @unittest.skipUnless(ELF.is_file() and shutil.which("qemu-system-riscv64"), "requires a built RV64 kernel and QEMU")
 class SchedulerTests(unittest.TestCase):
-    def test_scheduling_and_console_handoff(self):
+    def test_network_boot_scheduling_and_console_handoff(self):
         with subprocess.Popen(
             ["qemu-system-riscv64", "-machine", "virt", "-smp", "1", "-m", "128M",
              "-bios", "default", "-display", "none", "-monitor", "none", "-serial", "stdio",
-             "-kernel", str(ELF)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+             "-global", "virtio-mmio.force-legacy=false",
+             "-netdev", "user,id=longnet,net=10.0.2.0/24,host=10.0.2.2",
+             "-device", "virtio-net-device,netdev=longnet", "-kernel", str(ELF)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
         ) as qemu:
             data = bytearray()
 
@@ -40,6 +42,7 @@ class SchedulerTests(unittest.TestCase):
 
             try:
                 startup = through(PROMPT)
+                self.assertIn("[网卡] 10.0.2.2 已交回 ARP 应答".encode(), startup)
                 middle = "内层 ttyS1> ".encode()
                 command = "提请内核承接".encode()
                 leaf = "[第三层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。\r\n".encode()

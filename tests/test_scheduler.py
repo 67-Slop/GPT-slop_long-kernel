@@ -2,7 +2,6 @@
 from ipaddress import IPv4Address
 import os
 from pathlib import Path
-import re
 import select
 import shutil
 import subprocess
@@ -12,7 +11,6 @@ import unittest
 
 ELF = Path(__file__).resolve().parents[1] / "build/boot.elf"
 PROMPT = b"ttyS0> "
-REPORT = "[后台] 第 ".encode()
 REPLY = "本核已逐字退还原件。".encode()
 
 
@@ -49,8 +47,8 @@ class SchedulerTests(unittest.TestCase):
                 leaf = "[第三层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。\r\n".encode()
                 self.assertNotIn(middle, startup)
                 self.assertNotIn(leaf, startup)
-                first = through(PROMPT)
-                self.assertIn(REPORT + b"1 ", first)
+                self.assertFalse(data)
+                self.assertFalse(select.select([qemu.stdout], [], [], 6)[0], "idle TTY received output")
                 qemu.stdin.write(b"abc")
                 through(b"abc")
                 # The input line spans at least one background deadline.
@@ -59,11 +57,6 @@ class SchedulerTests(unittest.TestCase):
                 self.assertFalse(select.select([qemu.stdout], [], [], 0)[0], "background wrote into input")
                 qemu.stdin.write(b"\r\n")
                 self.assertEqual(through(PROMPT).count(REPLY), 1)
-                next_report = through(PROMPT)
-                number = re.search(re.escape(REPORT) + rb"(\d+) ", next_report)
-                self.assertIsNotNone(number, "unexpected extra reply or missing background report")
-                self.assertGreaterEqual(int(number[1]), 3, "background counter stalled while editing")
-
                 ping = b"ping 10.0.2.2"
                 for seq, ending in enumerate((b"\r\n", b"\n"), 1):
                     qemu.stdin.write(ping + ending)

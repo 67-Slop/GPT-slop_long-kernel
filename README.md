@@ -6,7 +6,9 @@ QEMU 启动外层龙语内核。外层和内层各运行一份龙语 RISC-V 模�
 
 需要 GNU Make、Python 3.10 或更新版本、同级 `GPT-slop_long` 仓库中的 `long_bin` 和 Rust 裸机目标。首次配置 Rust 目标可运行 `rustup target add riscv64imac-unknown-none-elf`。Ubuntu 可通过 `sudo apt install qemu-system-riscv qemu-system-gui` 安装 QEMU。
 
-在项目目录运行 `make run`，可以在当前终端用输入法或粘贴中文命令。等待对应提示符出现后再输入下一行。
+运行 `make window` 打开 QEMU 窗口。点击串口区域，按 `Ctrl+Shift+V` 粘贴剪贴板内容，按回车提交。原有的 `Ctrl+Shift+Insert` 也可粘贴。快捷键由[窗口启动脚本](tools/window.py)为本次 QEMU 进程配置，需要支持 VTE 的 GTK 3 窗口。
+
+运行 `make run` 可以在当前终端用输入法或粘贴中文命令。等待对应提示符出现后再输入下一行。
 
 ```text
 ttyS0> 提请内核承接

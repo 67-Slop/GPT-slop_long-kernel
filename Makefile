@@ -46,7 +46,7 @@ run: $(ELF)
 	"$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) -nographic -kernel "$<"
 
 window: $(ELF)
-	"$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) -name "GPT-slop_long - ttyS0" -nodefaults \
+	python3 tools/window.py "$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) -name "GPT-slop_long - ttyS0" -nodefaults \
 		-display gtk,show-tabs=off -monitor none -serial vc -kernel "$<"
 
 check: build/kernel.long build/middle.long

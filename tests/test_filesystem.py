@@ -93,6 +93,26 @@ class FilesystemTests(unittest.TestCase):
             self.assertEqual(run("cat f31"), "test\r\n")
             self.assertNotIn("龙语".encode(), self.disk.read_bytes()[:512])
 
+    def test_remove_exact_name_and_reuse_sector(self):
+        with self.boot() as run:
+            self.assertIn("已写入并刷盘", run("write hello.txt first"))
+            self.assertIn("已写入并刷盘", run("write hello.txt2 second"))
+            before = self.disk.read_bytes()
+            for line in ("r", "rm", "rmx hello.txt", "rm ", "rm hello.txt extra",
+                         "rm hello.txt ", "rm *", "rm HELLO.TXT", "rm " + "a" * 600):
+                self.assertNotIn("已删除", run(line))
+            self.assertEqual(self.disk.read_bytes(), before)
+            self.assertIn("已删除并刷盘", run("rm hello.txt"))
+            self.assertIn("查无此件", run("rm hello.txt", b"\n"))
+            self.assertEqual(run("ls"), "hello.txt2\r\n")
+            self.assertEqual(self.disk.read_bytes(), bytes(512) + before[512:])
+        with self.boot() as run:
+            self.assertIn("查无此件", run("cat hello.txt"))
+            self.assertEqual(run("cat hello.txt2"), "second\r\n")
+            self.assertIn("已写入并刷盘", run("write new.txt third"))
+            self.assertIn(b"new.txt", self.disk.read_bytes()[:512])
+            self.assertEqual(self.disk.read_bytes()[512:], before[512:])
+
     def test_corrupt_volume_is_not_reformatted(self):
         with self.boot() as run:
             self.assertIn("已写入并刷盘", run("write hello.txt hello"))

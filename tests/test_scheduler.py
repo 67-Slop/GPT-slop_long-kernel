@@ -39,7 +39,10 @@ class SchedulerTests(unittest.TestCase):
                 return result
 
             try:
-                through(PROMPT)
+                startup = through(PROMPT)
+                inner = "[内层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。\r\n".encode()
+                self.assertEqual(startup.count(inner), 1)
+                self.assertNotIn("[外层] 客核".encode(), startup)
                 first = through(PROMPT)
                 self.assertIn(REPORT + b"1 ", first)
                 qemu.stdin.write(b"abc")

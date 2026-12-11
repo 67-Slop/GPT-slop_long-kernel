@@ -10,9 +10,25 @@ compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compil
 .PHONY: build run window check
 build: $(ELF)
 
-$(ELF): boot.long platform/runtime.rs platform/kernel.ld Makefile $(compiler) $(compiler_src)
+build/kernel.long: uart.long vm.long boot.long
 	@mkdir -p "$(@D)"
-	"$(LONG_BIN)" build --target qemu-rv64 --platform-dir platform "$<" -o "$@"
+	cat $^ > "$@"
+
+build/guest.img: guest/first-boot.elf tools/embed_guest.py
+	@mkdir -p "$(@D)"
+	python3 tools/embed_guest.py "$<" "$@"
+
+build/platform/runtime.rs: platform/runtime.rs platform/guest.rs
+	@mkdir -p "$(@D)"
+	cat $^ > "$@"
+
+build/platform/kernel.ld: platform/kernel.ld
+	@mkdir -p "$(@D)"
+	cp "$<" "$@"
+
+$(ELF): build/kernel.long build/guest.img build/platform/runtime.rs build/platform/kernel.ld Makefile $(compiler) $(compiler_src)
+	@mkdir -p "$(@D)"
+	LONG_GUEST_IMAGE="$(abspath build/guest.img)" "$(LONG_BIN)" build --target qemu-rv64 --platform-dir build/platform "$<" -o "$@"
 
 run: $(ELF)
 	"$(QEMU)" $(VIRT_FLAGS) -nographic -kernel "$<"
@@ -21,5 +37,5 @@ window: $(ELF)
 	"$(QEMU)" $(VIRT_FLAGS) -name "GPT-slop_long - ttyS0" -nodefaults \
 		-display gtk,show-tabs=off -monitor none -serial vc -kernel "$<"
 
-check:
-	"$(LONG_BIN)" check --target qemu-rv64 boot.long
+check: build/kernel.long
+	"$(LONG_BIN)" check --target qemu-rv64 "$<"

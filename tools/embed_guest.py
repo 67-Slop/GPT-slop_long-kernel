@@ -10,7 +10,7 @@ HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
 PHDR = struct.Struct("<IIQQQQQQ")
 
 
-def load_elf(data: bytes) -> bytearray:
+def load_elf(data: bytes, ram_size: int = RAM_SIZE) -> bytearray:
     if len(data) < HEADER.size:
         raise ValueError("truncated ELF header")
     ident, kind, arch, version, entry, table, _, _, ehsize, stride, count, *_ = HEADER.unpack_from(data)
@@ -19,7 +19,7 @@ def load_elf(data: bytes) -> bytearray:
         raise ValueError("expected a little-endian RV64 executable with entry 0x80200000")
     if stride != PHDR.size or table + count * stride > len(data):
         raise ValueError("invalid program header table")
-    image = bytearray(RAM_SIZE + REGISTER_BYTES)
+    image = bytearray(ram_size + REGISTER_BYTES)
     ranges = []
     executable_entry = False
     for i in range(count):
@@ -28,7 +28,7 @@ def load_elf(data: bytes) -> bytearray:
             continue
         start = vaddr - BASE
         end = start + mem
-        if (paddr != vaddr or not 0 <= start < end <= RAM_SIZE or size > mem
+        if (paddr != vaddr or not 0 <= start < end <= ram_size or size > mem
                 or offset + size > len(data) or any(start < b and a < end for a, b in ranges)):
             raise ValueError("invalid or overlapping guest load segment")
         ranges.append((start, end))
@@ -43,9 +43,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--ram-kib", type=int, choices=(64, 256), default=64)
     args = parser.parse_args()
     try:
-        image = load_elf(args.elf.read_bytes())
+        image = load_elf(args.elf.read_bytes(), args.ram_kib * 1024)
         args.output.write_bytes(image)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{args.elf}: {exc}\n")

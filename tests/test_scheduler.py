@@ -17,7 +17,7 @@ REPLY = "本核已逐字退还原件。".encode()
 
 @unittest.skipUnless(ELF.is_file() and shutil.which("qemu-system-riscv64"), "requires a built RV64 kernel and QEMU")
 class SchedulerTests(unittest.TestCase):
-    def test_idle_and_editing_dispatch(self):
+    def test_scheduling_and_console_handoff(self):
         with subprocess.Popen(
             ["qemu-system-riscv64", "-machine", "virt", "-smp", "1", "-m", "128M",
              "-bios", "default", "-display", "none", "-monitor", "none", "-serial", "stdio",
@@ -40,9 +40,11 @@ class SchedulerTests(unittest.TestCase):
 
             try:
                 startup = through(PROMPT)
-                inner = "[内层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。\r\n".encode()
-                self.assertEqual(startup.count(inner), 1)
-                self.assertNotIn("[外层] 客核".encode(), startup)
+                middle = "内层 ttyS1> ".encode()
+                command = "提请内核承接".encode()
+                leaf = "[第三层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。\r\n".encode()
+                self.assertNotIn(middle, startup)
+                self.assertNotIn(leaf, startup)
                 first = through(PROMPT)
                 self.assertIn(REPORT + b"1 ", first)
                 qemu.stdin.write(b"abc")
@@ -57,6 +59,19 @@ class SchedulerTests(unittest.TestCase):
                 number = re.search(re.escape(REPORT) + rb"(\d+) ", next_report)
                 self.assertIsNotNone(number, "unexpected extra reply or missing background report")
                 self.assertGreaterEqual(int(number[1]), 3, "background counter stalled while editing")
+
+                qemu.stdin.write(command + b"x\n")
+                self.assertNotIn(middle, through(REPLY))
+                through(PROMPT)
+
+                for ending in (b"\r\n", b"\n"):
+                    qemu.stdin.write(command + ending)
+                    self.assertNotIn(leaf, through(middle))
+                    for _ in range(2):
+                        qemu.stdin.write(command + ending)
+                        self.assertEqual(through(middle, 60).count(leaf), 1)
+                    qemu.stdin.write(b"exit" + ending)
+                    self.assertNotIn(REPLY, through(PROMPT))
             finally:
                 qemu.terminate()
                 try:

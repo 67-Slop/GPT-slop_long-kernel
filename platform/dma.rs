@@ -1,10 +1,12 @@
 // QEMU virt is cache-coherent, and the outer kernel uses identity-mapped RAM.
+// Pages 0-2 hold network buffers, page 3 the block queue, pages 4-7 the mounted volume.
+const DMA_BYTES: usize = 8 * 4096;
 #[repr(align(4096))]
-struct NetDma([u8; 3 * 4096]);
-static mut NET_DMA: NetDma = NetDma([0; 3 * 4096]);
+struct DeviceDma([u8; DMA_BYTES]);
+static mut DEVICE_DMA: DeviceDma = DeviceDma([0; DMA_BYTES]);
 
 fn net_dma_base() -> u64 {
-    core::ptr::addr_of_mut!(NET_DMA) as *mut u8 as u64
+    core::ptr::addr_of_mut!(DEVICE_DMA) as *mut u8 as u64
 }
 
 fn dma_fence() -> u64 {

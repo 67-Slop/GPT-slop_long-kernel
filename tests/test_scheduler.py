@@ -42,6 +42,8 @@ class SchedulerTests(unittest.TestCase):
             try:
                 startup = through(PROMPT)
                 self.assertIn("[网卡] 10.0.2.2 已交回 ARP 应答".encode(), startup)
+                qemu.stdin.write(b"write hello.txt test\n")
+                self.assertIn("[文件] 未挂载".encode(), through(PROMPT))
                 middle = "内层 ttyS1> ".encode()
                 command = "提请内核承接".encode()
                 leaf = "[第三层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。\r\n".encode()
@@ -87,6 +89,8 @@ class SchedulerTests(unittest.TestCase):
                 for ending in (b"\r\n", b"\n"):
                     qemu.stdin.write(command + ending)
                     self.assertNotIn(leaf, through(middle))
+                    qemu.stdin.write(b"write hello.txt test" + ending)
+                    self.assertIn(REPLY, through(middle))
                     qemu.stdin.write(lookup + ending)
                     inner_reply = through(middle)
                     self.assertIn(REPLY, inner_reply)

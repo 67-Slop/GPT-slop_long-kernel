@@ -1,6 +1,6 @@
 # GPT-slop_long-kernel
 
-龙语内核运行在 QEMU RISC-V `virt` 机器上。外层可以播放 B 站公开视频、查询域名和启动内层龙语内核。
+龙语内核运行在 QEMU RISC-V `virt` 机器上。外层可以保存文本文件、播放 B 站公开视频、查询域名和启动内层龙语内核。
 
 ## 构建与运行
 
@@ -15,6 +15,26 @@ make window
 ```
 
 第一次构建播放器时，[构建脚本](media/deps.sh)下载并校验 FFmpeg、Mbed TLS、lwIP 和 jsmn。系统缺少裸机工具链时，脚本通过 `apt-get download` 获取交叉编译器、Binutils 和 Picolibc，解压到 `build/cross`。构建产物保存在 `build/`。纯串口模式用 `make run`，只需 IMAC 目标和基础工具。
+
+### 保存并读回文件
+
+运行 `make run`，或运行 `make window` 并切到 `serial0`。在外层 `ttyS0>` 逐行输入以下命令。
+
+```text
+write hello.txt 你好，龙语
+ls
+cat hello.txt
+```
+
+看到“已写入并刷盘”后，按 `Ctrl+A` 再按 `X` 退出终端版，或关闭 QEMU 窗口。重新启动后输入 `cat hello.txt`，应显示 `你好，龙语`。
+
+两个入口共用项目根目录的 `longfs.img`，首次启动时自动创建。重新编译会保留文件。退出 QEMU 后可复制这个镜像备份，删除镜像会丢失所有文件。
+
+- `write` 创建文件或覆盖同名文件。省略正文会写入空文件。
+- `ls` 列出文件名，`cat` 显示文件内容。
+- 单层目录最多存放 32 个文件，每个文件最多 468 字节单行文本。文件名区分大小写，限 1 至 32 个英文字母、数字、点、短横线或下划线。
+
+[文件系统](fs.long)和 [VirtIO 块设备驱动](block.long)由龙语实现。挂载时会校验每条记录。若校验失败，内核保留原盘并停止挂载。运行 `make build` 后可用 `python3 -m unittest discover -s tests -p test_filesystem.py` 在临时盘上验证重启读回、容量限制和损坏检测。
 
 ### 播放 B 站视频
 

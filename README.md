@@ -1,6 +1,6 @@
 # GPT-slop_long-kernel
 
-单核 RISC-V 开机示例。在 QEMU `virt` 上，OpenSBI 将控制权交给内核，内核从 UART0 打印 [boot.long](boot.long) 中的第一句话，随后停驻。
+单核 RISC-V 开机示例。在 QEMU `virt` 上，OpenSBI 将控制权交给内核，内核从 UART0 输出 [boot.long](boot.long) 中的开机通报，随后停驻。
 
 ## 构建与运行
 
@@ -8,25 +8,25 @@
 
 ```sh
 rustup target add riscv64imac-unknown-none-elf
-sudo apt install qemu-system-riscv
+sudo apt install qemu-system-riscv qemu-system-gui
 ```
 
-在本仓库根目录运行：
-
-```sh
-make
-make run
-```
-
-产物为 `build/boot.elf`。`make run` 会先构建缺失或过期的内核。`make check` 只检查龙语源码。默认优先使用同级 `GPT-slop_long` 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
-
-固件启动信息后预期出现：
+在项目目录执行 `make window`，会先构建内核，再打开名为 `GPT-slop_long - ttyS0` 的 QEMU 窗口。窗口直接显示客机 UART0 的输出。OpenSBI 的固件信息后会出现内核的开机笔录，最后一条是：
 
 ```text
-本核已取得发言权。需要注意的是，能开口不代表具备调度能力。
+[待机] 现由本核原地等候。需要注意的是，等候本身已经开始，进展仍以没有进展为准。
 ```
 
-在终端依次按 `Ctrl+A` 和 `X` 退出 QEMU。
+内核随后停驻。关闭窗口即可退出 QEMU。
+
+| 命令 | 用途 |
+| --- | --- |
+| `make window` | 在图形窗口查看串口 |
+| `make run` | 在当前终端查看串口，按 `Ctrl+A` 后按 `X` 退出 |
+| `make` | 构建 `build/boot.elf` |
+| `make check` | 检查龙语源码 |
+
+默认优先使用同级 `GPT-slop_long` 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
 
 ## 项目文件
 

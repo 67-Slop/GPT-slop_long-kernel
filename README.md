@@ -30,6 +30,6 @@ sudo apt install qemu-system-riscv qemu-system-gui
 
 ## 项目文件
 
-- [boot.long](boot.long) 定义龙语入口和开机通报。
-- [platform/runtime.rs](platform/runtime.rs) 设置栈、清零 BSS，并提供串口操作。
+- [boot.long](boot.long) 包含龙语入口、串口驱动和开机通报。驱动读取 UART0 的线路状态寄存器，等待发送保持寄存器可写，再发送一个字节。正文按 UTF-8 字节发送，行末追加 CR、LF。故障通报也使用这条路径。
+- [platform/runtime.rs](platform/runtime.rs) 设置栈、清零 BSS，并提供单字节 volatile 读写和 CPU 停驻原语。
 - [platform/kernel.ld](platform/kernel.ld) 将入口放在 `0x80200000`，为单核 QEMU 配置内存布局。

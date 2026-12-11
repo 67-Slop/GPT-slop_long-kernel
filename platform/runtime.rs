@@ -26,37 +26,15 @@ _start:
     tail long_kernel_entry
 "#);
 
-#[derive(Clone, Copy)]
-struct Receipt { returned: bool, written: bool, failed: bool, read: bool }
+// The kernel supplies mapped byte-wide MMIO addresses.
+fn mmio_read8(address: u64) -> u64 {
+    u64::from(unsafe { read_volatile(address as *const u8) })
+}
 
-#[derive(Clone, Copy)]
-enum Outcome { Written, Read, Failed, Unknown }
-
-fn uart_line(text: &str) -> Receipt {
-    // QEMU virt UART0 is a byte-spaced 16550 configured by OpenSBI.
-    const TX: *mut u8 = 0x1000_0000 as *mut u8;
-    const LSR: *const u8 = 0x1000_0005 as *const u8;
-    for byte in text.bytes().chain([b'\r', b'\n']) {
-        unsafe {
-            while read_volatile(LSR) & 0x20 == 0 {
-                core::hint::spin_loop();
-            }
-            write_volatile(TX, byte);
-        }
-    }
-    Receipt { returned: true, written: true, failed: false, read: false }
+fn mmio_write8(address: u64, byte: u8) {
+    unsafe { write_volatile(address as *mut u8, byte) }
 }
 
 fn park() -> ! {
     loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
-}
-
-fn stop(_: usize, reason: &str) -> ! {
-    uart_line(reason);
-    park()
-}
-
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    stop(0, "内核异常，本轮交付到此为止。")
 }

@@ -54,9 +54,23 @@ ttyS0> ping 10.0.2.2
 
 收到匹配的 Echo Reply 后，终端显示 `icmp_seq` 和实际往返时间（微秒），随后回到 `ttyS0>`。每次命令重新查询网关 MAC，计时从提交 ICMP 请求开始。ARP 和 ICMP 各等待一秒，超时会显示对应阶段。当前命令支持的目标是 QEMU 虚拟网关 `10.0.2.2`。
 
-[icmp.long](icmp.long) 负责 IPv4 和 ICMP 回显的组包、校验及应答匹配。[net.long](net.long) 负责探测 QEMU virt 的 MMIO 插槽、协商特性、建立收发队列和核验 ARP。[platform/dma.rs](platform/dma.rs) 提供对齐的 DMA 内存、定宽读写和内存屏障。
+[ipv4.long](ipv4.long) 负责 IPv4 组包和校验。[icmp.long](icmp.long) 处理 ICMP 回显。[net.long](net.long) 负责探测 QEMU virt 的 MMIO 插槽、协商特性、建立收发队列和核验 ARP。[platform/dma.rs](platform/dma.rs) 提供对齐的 DMA 内存、定宽读写和内存屏障。
 
 龙语调用方从「核验网卡能力并开设收发两席」取得设备基址，返回零表示初始化失败。初始化一次后，「将以太帧递交发送队列」接收设备基址、帧地址和长度，返回已提交的正文长度，零表示未提交。「从接收队列签收一帧」接收设备基址、目标地址和容量，返回复制的字节数。每个方向最多一帧在途，驱动轮询完成环。以太帧长度为 14 至 1514 字节，调用方提供有效的源或目标缓冲区。
+
+### 查询域名
+
+在外层 `ttyS0>` 输入 `nslookup` 和域名，`make window` 和 `make run` 都支持。
+
+```text
+ttyS0> nslookup www.bilibili.com
+```
+
+内核向 QEMU 的 DNS 服务 `10.0.2.3:53` 发送 UDP 查询。终端每行显示一条 `[DNS] A` 和对应的 IPv4 地址。若宿主机 DNS 返回 `198.18.0.0/15` 范围内的地址，终端会提示这可能是代理映射地址。要查看公网地址，可在宿主机的代理设置中将该域名排除在 Fake IP 规则之外。
+
+[udp.long](udp.long) 负责 UDP 收发和校验。[dns.long](dns.long) 支持 ASCII 域名、名称压缩和同一应答中的 CNAME 链。网关 ARP 等待一秒，DNS 应答等待五秒。应答被截断时会提示，暂不通过 TCP 重试。
+
+构建后运行 `LONG_TEST_DNS=1 python3 -m unittest discover -s tests` 可在串口测试中加入一次实际查询。
 
 ## 三层内核
 

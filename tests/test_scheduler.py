@@ -1,4 +1,5 @@
 """Serial integration test for a user-built kernel. Never builds an ELF."""
+from ipaddress import IPv4Address
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ class SchedulerTests(unittest.TestCase):
             ["qemu-system-riscv64", "-machine", "virt", "-smp", "1", "-m", "128M",
              "-bios", "default", "-display", "none", "-monitor", "none", "-serial", "stdio",
              "-global", "virtio-mmio.force-legacy=false",
-             "-netdev", "user,id=longnet,net=10.0.2.0/24,host=10.0.2.2",
+             "-netdev", "user,id=longnet,net=10.0.2.0/24,host=10.0.2.2,dns=10.0.2.3",
              "-device", "virtio-net-device,netdev=longnet", "-kernel", str(ELF)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
         ) as qemu:
             data = bytearray()
@@ -72,6 +73,15 @@ class SchedulerTests(unittest.TestCase):
                 self.assertNotIn(b"[ping]", through(REPLY))
                 through(PROMPT)
 
+                lookup = b"nslookup www.bilibili.com"
+                qemu.stdin.write(b"nslookup www..bilibili.com\r\n")
+                through("[DNS] 请提供有效域名".encode())
+                through(PROMPT)
+                if os.environ.get("LONG_TEST_DNS") == "1":
+                    qemu.stdin.write(lookup + b"\r\n")
+                    through(b"[DNS] A ", timeout=10)
+                    IPv4Address(through(PROMPT).split()[0].decode("ascii"))
+
                 qemu.stdin.write(command + b"x\n")
                 self.assertNotIn(middle, through(REPLY))
                 through(PROMPT)
@@ -79,6 +89,10 @@ class SchedulerTests(unittest.TestCase):
                 for ending in (b"\r\n", b"\n"):
                     qemu.stdin.write(command + ending)
                     self.assertNotIn(leaf, through(middle))
+                    qemu.stdin.write(lookup + ending)
+                    inner_reply = through(middle)
+                    self.assertIn(REPLY, inner_reply)
+                    self.assertNotIn(b"[DNS]", inner_reply)
                     for _ in range(2):
                         qemu.stdin.write(command + ending)
                         self.assertEqual(through(middle, 60).count(leaf), 1)

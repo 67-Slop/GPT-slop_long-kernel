@@ -4,14 +4,14 @@ LONG_BIN ?= $(if $(wildcard ../GPT-slop_long/long_bin),../GPT-slop_long/long_bin
 QEMU ?= qemu-system-riscv64
 ELF := build/boot.elf
 VIRT_FLAGS := -machine virt -smp 1 -m 128M -bios default
-NET_FLAGS := -global virtio-mmio.force-legacy=false -netdev user,id=longnet,net=10.0.2.0/24,host=10.0.2.2 -device virtio-net-device,netdev=longnet
+NET_FLAGS := -global virtio-mmio.force-legacy=false -netdev user,id=longnet,net=10.0.2.0/24,host=10.0.2.2,dns=10.0.2.3 -device virtio-net-device,netdev=longnet
 compiler := $(shell command -v "$(LONG_BIN)" 2>/dev/null)
 compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compiler.py))
 
 .PHONY: build run window check
 build: $(ELF)
 
-build/kernel.long: uart.long net.long icmp.long command.long vm.long boot.long
+build/kernel.long: uart.long net.long ipv4.long icmp.long udp.long dns.long command.long vm.long boot.long
 	@mkdir -p "$(@D)"
 	cat $^ > "$@"
 

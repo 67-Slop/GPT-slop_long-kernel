@@ -22,6 +22,8 @@ make window
 
 `make run`、`make tty-window` 和 `make window` 共用 `longfs.img`。切换前先退出当前实例。终端版按 `Ctrl+A` 再按 `X`，窗口版直接关闭窗口。
 
+外层 `ttyS0>` 和内层 `ttyS1>` 都支持用 `Backspace` 删除行尾字符。中文一次删除一个字。每行最多 2048 字节，超长的行不会执行。
+
 在外层 `ttyS0>` 逐行输入以下命令。
 
 ```text
@@ -139,7 +141,7 @@ ttyS0> nslookup www.bilibili.com
 
 ## 三层内核
 
-- 外层入口和调度循环在 [boot.long](boot.long)。[command.long](command.long) 按 UTF-8 字节匹配完整命令。[uart.long](uart.long) 通过 UART0 收发字节。
+- 外层入口和调度循环在 [boot.long](boot.long)。[command.long](command.long) 缓存当前输入行，按回车后匹配命令并提取参数。[uart.long](uart.long) 通过 UART0 收发字节。
 - [guest/middle.long](guest/middle.long) 是内层内核。构建时，`long_bin build --rv64i` 将它和 [vm.long](vm.long) 编入 `build/middle.elf`，随后嵌入外层。内层有 256 KiB 客机 RAM。它从自己的虚拟 UART 读取第二句命令。
 - 第三层使用最早的 [龙语源码](guest/boot.long) 和当时生成的 [ELF](guest/first-boot.elf)，分配 64 KiB RAM。内层解释这份 ELF 的整数及压缩指令。第三层写入的字节经过内层和外层的虚拟 UART 到达终端，执行 `wfi` 后结束本次运行。
 

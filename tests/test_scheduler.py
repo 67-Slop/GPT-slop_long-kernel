@@ -64,6 +64,8 @@ class SchedulerTests(unittest.TestCase):
                     qemu.stdin.write(ping + ending)
                     through("[ping] 10.0.2.2 已回包，".encode())
                     self.assertRegex(through(PROMPT), rb"icmp_seq=" + str(seq).encode() + rb" time=\d+ us\r\n")
+                qemu.stdin.write(ping + b"x\x7f\r\n")
+                self.assertIn(b"icmp_seq=3 ", through(PROMPT))
                 qemu.stdin.write(ping + b"x\n")
                 self.assertNotIn(b"[ping]", through(REPLY))
                 through(PROMPT)
@@ -100,7 +102,7 @@ class SchedulerTests(unittest.TestCase):
                     for _ in range(2):
                         qemu.stdin.write(command + ending)
                         self.assertEqual(through(middle, 60).count(leaf), 1)
-                    qemu.stdin.write(b"exit" + ending)
+                    qemu.stdin.write("exi错".encode() + b"\x08t" + ending)
                     self.assertNotIn(REPLY, through(PROMPT))
             finally:
                 qemu.terminate()

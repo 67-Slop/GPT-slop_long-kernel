@@ -32,7 +32,7 @@ class FilesystemTests(unittest.TestCase):
             "-device", "virtio-blk-device,drive=longdisk", "-kernel", str(ELF),
         ]
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as vm:
-            def command(line=None, ending=b"\r\n"):
+            def command(line=None, ending=b"\r\n", *, echo=None):
                 if line is not None:
                     vm.stdin.write(line.encode() + ending)
                 output = bytearray()
@@ -46,8 +46,9 @@ class FilesystemTests(unittest.TestCase):
                 text = output[:-len(PROMPT)].decode()
                 if line is None:
                     return text
-                self.assertTrue(text.startswith(line + "\r\n"), text)
-                return text[len(line) + 2:]
+                prefix = (line if echo is None else echo) + "\r\n"
+                self.assertTrue(text.startswith(prefix), text)
+                return text[len(prefix):]
 
             try:
                 startup = command()
@@ -92,6 +93,22 @@ class FilesystemTests(unittest.TestCase):
             self.assertEqual(run("cat hello.txt"), "new\r\n")
             self.assertEqual(run("cat f31"), "test\r\n")
             self.assertNotIn("龙语".encode(), self.disk.read_bytes()[:512])
+
+    def test_backspace_edits_command_and_utf8_argument(self):
+        erase = "\b \b"
+        wide = "\b\b  \b\b"
+        with self.boot() as run:
+            self.assertEqual(run("\x7f\blxs\b\x7fs", echo="lxs" + erase * 2 + "s"), "")
+            edited = run("writx\be hello.txt 你好坏\x7f！",
+                         echo="writx" + erase + "e hello.txt 你好坏" + wide + "！")
+            self.assertIn("已写入并刷盘", edited)
+            self.assertEqual(run("cat hello.txtX\b", echo="cat hello.txtX" + erase), "你好！\r\n")
+            self.assertIn("查无此件", run("rm hello.txt\x7f", echo="rm hello.txt" + erase))
+            self.assertEqual(run("ls"), "hello.txt\r\n")
+            self.assertIn("整行未执行", run("write hello.txt " + "y" * 2048,
+                                          echo="write hello.txt " + "y" * 2032))
+        with self.boot() as run:
+            self.assertEqual(run("cat hello.txt"), "你好！\r\n")
 
     def test_remove_exact_name_and_reuse_sector(self):
         with self.boot() as run:

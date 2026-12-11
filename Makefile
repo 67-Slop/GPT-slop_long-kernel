@@ -99,3 +99,11 @@ check: build/kernel.long build/middle.long build/player.long
 	"$(LONG_BIN)" check --target qemu-rv64 "$<"
 	"$(LONG_BIN)" check --target qemu-rv64 build/middle.long
 	"$(LONG_BIN)" check --target qemu-rv64 --platform-dir media build/player.long
+
+# Keep the persistent disk, cross toolchain and third-party libraries with their stamps.
+.PHONY: clean
+clean:
+	$(RM) build/boot.elf build/player.elf build/middle.elf build/leaf.img build/guest.img
+	$(RM) build/kernel.long build/middle.long build/player.long build/platform/runtime.rs build/platform/kernel.ld
+	$(RM) build/media/*.o build/media/*.d build/media/panels.bin
+	$(RM) build/media/platform/runtime.rs build/media/platform/abi.json build/media/platform/kernel.ld

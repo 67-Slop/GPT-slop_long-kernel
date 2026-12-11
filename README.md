@@ -82,6 +82,7 @@ ttyS0>
 | `make run` | 在当前终端查看串口，按 `Ctrl+A` 后按 `X` 退出 |
 | `make` | 构建 `build/boot.elf` |
 | `make check` | 检查外层和内层龙语源码 |
+| `make clean` | 清理内核和播放器构建产物，保留 `longfs.img`、交叉工具链、下载缓存和已编译的第三方库 |
 
 默认优先使用同级 `GPT-slop_long` 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
 

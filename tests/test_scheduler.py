@@ -1,0 +1,62 @@
+"""Serial integration test for a user-built kernel. Never builds an ELF."""
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import subprocess
+import time
+import unittest
+
+
+ELF = Path(__file__).resolve().parents[1] / "build/boot.elf"
+PROMPT = b"ttyS0> "
+REPORT = "[后台] 第 ".encode()
+REPLY = "本核已逐字退还原件。".encode()
+
+
+@unittest.skipUnless(ELF.is_file() and shutil.which("qemu-system-riscv64"), "requires a built RV64 kernel and QEMU")
+class SchedulerTests(unittest.TestCase):
+    def test_idle_and_editing_dispatch(self):
+        with subprocess.Popen(
+            ["qemu-system-riscv64", "-machine", "virt", "-smp", "1", "-m", "128M",
+             "-bios", "default", "-display", "none", "-monitor", "none", "-serial", "stdio",
+             "-kernel", str(ELF)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+        ) as qemu:
+            data = bytearray()
+
+            def through(marker, timeout=15):
+                deadline = time.monotonic() + timeout
+                while marker not in data:
+                    self.assertTrue(select.select([qemu.stdout], [], [], max(0, deadline-time.monotonic()))[0],
+                                    f"timeout waiting for {marker!r}; tail: {data[-180:]!r}")
+                    chunk = os.read(qemu.stdout.fileno(), 4096)
+                    self.assertTrue(chunk, "QEMU closed the serial output")
+                    data.extend(chunk)
+                end = data.index(marker) + len(marker)
+                result = bytes(data[:end])
+                del data[:end]
+                return result
+
+            try:
+                through(PROMPT)
+                first = through(PROMPT)
+                self.assertIn(REPORT + b"1 ", first)
+                qemu.stdin.write(b"abc")
+                through(b"abc")
+                # The input line spans at least one background deadline.
+                time.sleep(6)
+                self.assertFalse(data)
+                self.assertFalse(select.select([qemu.stdout], [], [], 0)[0], "background wrote into input")
+                qemu.stdin.write(b"\r\n")
+                self.assertEqual(through(PROMPT).count(REPLY), 1)
+                next_report = through(PROMPT)
+                number = re.search(re.escape(REPORT) + rb"(\d+) ", next_report)
+                self.assertIsNotNone(number, "unexpected extra reply or missing background report")
+                self.assertGreaterEqual(int(number[1]), 3, "background counter stalled while editing")
+            finally:
+                qemu.terminate()
+                try:
+                    qemu.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    qemu.kill()

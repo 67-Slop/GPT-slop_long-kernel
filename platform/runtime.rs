@@ -35,6 +35,15 @@ fn mmio_write8(address: u64, byte: u8) {
     unsafe { write_volatile(address as *mut u8, byte) }
 }
 
+fn read_time_counter() -> u64 {
+    let ticks: u64;
+    unsafe {
+        asm!(".option push", ".option arch, +zicsr, +zicntr", "rdtime {ticks}", ".option pop",
+             ticks = out(reg) ticks, options(nomem, nostack));
+    }
+    ticks
+}
+
 fn park() -> ! {
     loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
 }

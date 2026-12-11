@@ -11,7 +11,7 @@ compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compil
 .PHONY: build run window check
 build: $(ELF)
 
-build/kernel.long: uart.long net.long command.long vm.long boot.long
+build/kernel.long: uart.long net.long icmp.long command.long vm.long boot.long
 	@mkdir -p "$(@D)"
 	cat $^ > "$@"
 

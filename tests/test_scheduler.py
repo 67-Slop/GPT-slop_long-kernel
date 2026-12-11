@@ -63,6 +63,15 @@ class SchedulerTests(unittest.TestCase):
                 self.assertIsNotNone(number, "unexpected extra reply or missing background report")
                 self.assertGreaterEqual(int(number[1]), 3, "background counter stalled while editing")
 
+                ping = b"ping 10.0.2.2"
+                for seq, ending in enumerate((b"\r\n", b"\n"), 1):
+                    qemu.stdin.write(ping + ending)
+                    through("[ping] 10.0.2.2 已回包，".encode())
+                    self.assertRegex(through(PROMPT), rb"icmp_seq=" + str(seq).encode() + rb" time=\d+ us\r\n")
+                qemu.stdin.write(ping + b"x\n")
+                self.assertNotIn(b"[ping]", through(REPLY))
+                through(PROMPT)
+
                 qemu.stdin.write(command + b"x\n")
                 self.assertNotIn(middle, through(REPLY))
                 through(PROMPT)

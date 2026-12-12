@@ -268,3 +268,24 @@ uint64_t system_reset(uint64_t type) {
     __asm__ volatile("ecall" : "+r"(a0), "+r"(a1) : "r"(a6), "r"(a7) : "memory");
     return a0;
 }
+
+// On the single-hart virt machine OpenSBI delivers STIP. Keep global interrupts
+// masked so WFI wakes at the deadline without requiring a trap vector.
+static bool set_timer(uint64_t deadline) {
+    register uintptr_t a0 __asm__("a0") = deadline;
+    register uintptr_t a1 __asm__("a1");
+    register uintptr_t a6 __asm__("a6") = 0;
+    register uintptr_t a7 __asm__("a7") = 0x54494d45;
+    __asm__ volatile("ecall" : "+r"(a0), "=r"(a1) : "r"(a6), "r"(a7) : "memory");
+    return a0 == 0;
+}
+
+void wait_us(unsigned duration) {
+    uint64_t deadline = ticks() + 10ULL * duration;
+    uintptr_t status, enabled;
+    __asm__ volatile("csrr %0, sstatus" : "=r"(status));
+    if ((status & 2) || !set_timer(deadline)) return;
+    __asm__ volatile("csrrs %0, sie, %1" : "=r"(enabled) : "r"((uintptr_t)1 << 5) : "memory");
+    __asm__ volatile("wfi; csrw sie, %0" :: "r"(enabled) : "memory");
+    set_timer(UINT64_MAX);
+}

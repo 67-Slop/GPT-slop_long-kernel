@@ -109,11 +109,18 @@ class VideoTest(unittest.TestCase):
                 self.assertIsNotNone(done)
                 shown, total, audio, elapsed = map(int,done.groups())
                 self.assertGreater(shown, total*.90)
+                pacing = re.search(r"帧间隔偏差 - 平均 (\d+) us，最大 (\d+) us", result)
+                self.assertIsNotNone(pacing)
+                # Count delivery jitter against the actual PTS gap, including variable-rate clips.
+                mean_us, peak_us = map(int, pacing.groups())
+                self.assertLessEqual(mean_us, peak_us)
+                self.assertLess(mean_us, 5000, "frame pacing exceeded 5 ms mean absolute error")
                 self.assertLess(abs(audio-elapsed),max(500, audio*.03))
                 vm.stdin.write(b"ping 10.0.2.2\n")
                 serial.clear()
-                for _ in range(30):
+                # UART reads can complete a byte at a time. Wait for the whole reply.
+                deadline = time.monotonic() + 6
+                while b"ttyS0> " not in serial and time.monotonic() < deadline:
                     read(.2)
-                    if b"ttyS0> " in serial:
-                        break
+                self.assertIn(b"ttyS0> ", serial)
                 self.assertIn(b"icmp_seq=", serial)

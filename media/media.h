@@ -17,6 +17,7 @@ static inline uint64_t millis(void) { return ticks()/10000; }
 void report(const char *format, ...) __attribute__((format(printf,1,2)));
 bool cancelled(void);
 void reset_cancel(void);
+void wait_us(unsigned duration);
 uintptr_t virtio_device(uint32_t id);
 bool virtio_begin(uintptr_t base);
 int get_random(unsigned char *output, size_t length);

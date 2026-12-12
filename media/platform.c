@@ -1,4 +1,4 @@
-#include "media.h"
+#include "web.h"
 #include <stdarg.h>
 #include <string.h>
 #include <time.h>
@@ -52,14 +52,20 @@ void report(const char *format, ...) {
 
 static bool stopped;
 uint64_t keyboard_read(uint64_t take);
+static uint64_t page_deadline;
 void reset_cancel(void) { stopped = false; }
+void page_wait(bool active) {
+    stopped = false;
+    page_deadline = active ? millis() + 30000 : 0;
+}
 bool cancelled(void) {
     uint64_t key;
+    if (page_deadline && millis() >= page_deadline) stopped = true;
     while ((key = keyboard_read(1)))
-        if (key == 'q' || key == 'Q') stopped = true;
+        if ((page_deadline && key == 27) || key == 'q' || key == 'Q') stopped = true;
     if (UART[5] & 1) {
         uint8_t key = UART[0];
-        if (key == 'q' || key == 'Q' || key == 3) stopped = true;
+        if ((page_deadline && key == 27) || key == 'q' || key == 'Q' || key == 3) stopped = true;
     }
     return stopped;
 }

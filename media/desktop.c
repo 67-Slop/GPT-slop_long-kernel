@@ -29,7 +29,7 @@ static uint32_t tint(uint32_t a, uint32_t b, unsigned t) {
 uint64_t desk_text(uint64_t left, uint64_t top, uint64_t address, uint64_t len,
                    uint64_t color, uint64_t width, uint64_t lines, uint64_t caret) {
     const uint8_t *bytes = (const uint8_t *)address;
-    if (len > 512 || width < 16 || left >= WIDTH / UI_SCALE || top >= HEIGHT / UI_SCALE || !lines) return 0;
+    if (len > 512 || width < 8 || left >= WIDTH / UI_SCALE || top >= HEIGHT / UI_SCALE || !lines) return 0;
     unsigned x = 0, y = 0, count = 0;
     struct { uint16_t code, x, y, w; } cells[512];
     for (unsigned i = 0; i < len;) {
@@ -108,8 +108,21 @@ static const char *const leave[] = {
     "WW....WW........", "WWWWWWWW........", NULL
 };
 
+static const char *const reload[] = {
+    "................",".....WWWWW...WW.","...WWWWWWWWW.WW.","..WWW.....WWWWW.",
+    ".WWW.......WWWW.",".WW......WWWWWW.",".WW.............",".WW.............",
+    ".WW.............",".WW..........WW.",".WWW........WWW.","..WWW......WWW..",
+    "...WWWWWWWWWW...",".....WWWWWW.....","................",NULL
+};
+static const char *const globe[] = {
+    "......BBBB......","....BBbBBbBB....","...Bb.b..b.bB...","..Bb.b....b.bB..",
+    ".Bb..b....b..bB.",".BBBBBBBBBBBBBB.","Bb..b......b..bB","Bb..b......b..bB",
+    "Bb..b......b..bB","Bb..b......b..bB",".BBBBBBBBBBBBBB.",".Bb..b....b..bB.",
+    "..Bb.b....b.bB..","...Bb.b..b.bB...","....BBbBBbBB....","......BBBB......",NULL
+};
+
 uint64_t desk_sprite(uint64_t id, uint64_t x, uint64_t y, uint64_t size) {
-    static const char *const *const icons[] = {leave,folder,terminal,paper,arrow};
+    static const char *const *const icons[] = {leave,folder,terminal,paper,arrow,reload,globe};
     if (id >= sizeof icons / sizeof *icons || !size || size > 6) return 0;
     for (unsigned j=0; icons[id][j]; j++) {
         const char *row=icons[id][j];

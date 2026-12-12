@@ -1,4 +1,5 @@
 """Exercise the guest desktop through virtio-tablet and a disposable LongFS volume."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 
@@ -154,6 +156,94 @@ class DesktopTest(unittest.TestCase):
         self.wait_pixel(100, 103, "57566b")
         self.click(127, y)
         self.wait_pixel(112, 90, "d3b6ff")
+
+    def test_browser_links_history_and_scroll(self):
+        requests = []
+        delayed = threading.Event()
+
+        class Site(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path == "/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/pages/one")
+                    self.end_headers()
+                    return
+                if self.path == "/wait":
+                    delayed.wait(4)
+                    return
+                if self.path == "/pages/one":
+                    page = ('<head><title>Local</title><style>hidden</style></head>'
+                            '<script>hidden</script><h1>中文</h1>'
+                            '<p><a href="../two?x=1&amp;y=2">Next page</a></p>'
+                            + "".join(f"<div>Line {n}</div>" for n in range(20)))
+                else:
+                    page = "<h1>Two</h1><p>Back to the first page</p>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                data = page.encode()
+                for chunk in (data[:8], data[8:]):
+                    self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+
+        site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        self.addCleanup(delayed.set)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        url = f"http://10.0.2.2:{site.server_port}"
+
+        def expect_request(index, path):
+            deadline = time.monotonic() + 5
+            while len(requests) <= index:
+                self.assertLess(time.monotonic(), deadline, requests)
+                time.sleep(.03)
+            self.assertEqual(requests[index], path)
+
+        self.command("desktop")
+        self.wait_pixel(13, 12, "d2b5fc")
+        self.click(117, 12)
+        self.wait_pixel(100, 103, "57566b")
+        self.click(123, 197)
+        self.wait_pixel(10, 42)
+        self.vm.stdin.write((url + "/starx\bt\r").encode())
+        expect_request(0, "/start")
+        expect_request(1, "/pages/one")
+        self.wait_pixel(30, 168, "4c84af")
+        self.request("input-send-event", events=[
+            {"type": "btn", "data": {"button": "wheel-down", "down": down}}
+            for down in (True, False)
+        ])
+        self.wait_pixel(30, 149, "4c84af")
+        self.click(63, 140)  # Space between two words of one link.
+        expect_request(2, "/two?x=1&y=2")
+        self.wait_pixel(30, 149, "10131b")
+        self.click(32, 86)
+        expect_request(3, "/pages/one")
+        self.wait_pixel(30, 149, "4c84af")
+        self.click(62, 86)
+        expect_request(4, "/two?x=1&y=2")
+        self.wait_pixel(30, 149, "10131b")
+        self.click(92, 86)
+        expect_request(5, "/two?x=1&y=2")
+        self.click(226, 86)
+        self.vm.stdin.write((url + "/wait").encode())
+        time.sleep(.15)
+        self.click(515, 86)
+        expect_request(6, "/wait")
+        self.request("send-key", keys=[{"type": "qcode", "data": "esc"}])
+        time.sleep(.2)
+        self.click(32, 86)
+        expect_request(7, "/two?x=1&y=2")
+        self.click(24, 54)
+        self.wait_pixel(10, 42, "000000")
+        self.click(622, 12)
+        self.assertIn("icmp_seq=", self.command("ping 10.0.2.2"))
 
     def test_window_network_and_video(self):
         self.command("desktop")

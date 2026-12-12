@@ -1,4 +1,4 @@
-#include "media.h"
+#include "web.h"
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -186,7 +186,7 @@ static int read_bytes(void *ctx, unsigned char *buf, size_t len) {
     return n;
 }
 
-static int dial(struct stream *s, const char *host) {
+static int dial(struct stream *s, const char *host, uint16_t port) {
     uint64_t start = millis();
     resolved = 0;
     query++;
@@ -200,7 +200,7 @@ static int dial(struct stream *s, const char *host) {
     tcp_arg(s->pcb, s);
     tcp_err(s->pcb, failed);
     tcp_recv(s->pcb, receive);
-    if (tcp_connect(s->pcb, &answer, 443, connected) != ERR_OK) return -3;
+    if (tcp_connect(s->pcb, &answer, port, connected) != ERR_OK) return -3;
     s->active = millis();
     while (s->pcb && !s->open && !cancelled() && millis() - s->active < 12000) pump();
     return s->open ? 0 : -4;
@@ -216,13 +216,16 @@ static void disconnect(struct stream *s) {
 }
 
 struct reader {
+    struct stream *stream;
     mbedtls_ssl_context *tls;
     uint8_t buf[16384];
     size_t pos, count;
 };
 
 static int refill(struct reader *r) {
-    int n = mbedtls_ssl_read(r->tls, r->buf, sizeof r->buf);
+    if (cancelled()) return -1;
+    int n = r->tls ? mbedtls_ssl_read(r->tls, r->buf, sizeof r->buf)
+                   : read_bytes(r->stream, r->buf, sizeof r->buf);
     if (n == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) return 0;
     if (n > 0) { r->pos = 0; r->count = n; }
     return n;
@@ -239,24 +242,42 @@ static int line(struct reader *r, char *buf, size_t limit) {
     return -1;
 }
 
-static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, progress_fn progress) {
+static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, progress_fn progress, struct page_response *page) {
     char header[8192];
     if (line(r, header, sizeof header) < 12 || strncmp(header, "HTTP/1.", 7)) return -1;
     int status = atoi(header + 9);
     bool redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
-    if (!redirect && status != 200) { report("[HTTP] %d", status); return -2; }
+    if (!redirect && status != 200) {
+        if (page) page->error = status >= 100 && status <= 599 ? status : PAGE_NETWORK;
+        else report("[HTTP] %d", status);
+        return -2;
+    }
     bool chunked = false;
     size_t left = SIZE_MAX;
     for (;;) {
         int n = line(r, header, sizeof header);
         if (n < 0) return -3;
         if (!n) break;
-        if (redirect && !strncasecmp(header,"Location: ",10) && n-10 < 4096)
-            memcpy(next,header+10,n-9);
-        if (!strncasecmp(header, "Content-Length:", 15)) left = strtoul(header+15,NULL,10);
-        if (!strcasecmp(header, "Transfer-Encoding: chunked")) chunked = true;
-        if (!strncasecmp(header, "Content-Encoding:", 17) &&
-            strcasecmp(header+17, " identity")) return -4;
+        char *value = strchr(header, ':');
+        if (!value) continue;
+        *value++ = 0;
+        value += strspn(value, " \t");
+        if (redirect && !strcasecmp(header, "Location") && strlen(value) < 4096)
+            strcpy(next, value);
+        if (!strcasecmp(header, "Content-Length")) left = strtoul(value,NULL,10);
+        if (!strcasecmp(header, "Transfer-Encoding") && !strcasecmp(value,"chunked")) chunked = true;
+        if (!redirect && !strcasecmp(header, "Content-Encoding") && strcasecmp(value, "identity")) {
+            if (page) page->error = PAGE_FORMAT;
+            return -4;
+        }
+        if (page && !redirect && !strcasecmp(header, "Content-Type")) {
+            value[strcspn(value, "; \t")] = 0;
+            page->plain = !strcasecmp(value, "text/plain");
+            if (!page->plain && strcasecmp(value, "text/html") && strcasecmp(value, "application/xhtml+xml")) {
+                page->error = PAGE_FORMAT;
+                return -4;
+            }
+        }
     }
     if (redirect) return *next ? -10 : -2;
     size_t total = 0;
@@ -291,47 +312,63 @@ static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, p
     return total;
 }
 
-static int request_url(const char *url, uint8_t *dest, size_t limit, const char *referer, char *next, progress_fn progress) {
-    if (strncmp(url,"https://",8) || strpbrk(url, "\r\n ")) return -1;
-    const char *path = strchr(url+8,'/');
+static int request_url(const char *url, uint8_t *dest, size_t limit, const char *referer, char *next, progress_fn progress, struct page_response *page) {
+    bool secure = !strncmp(url, "https://", 8);
+    if (!secure && (!page || strncmp(url, "http://", 7))) return -1;
+    const char *authority = url + (secure ? 8 : 7);
+    const char *path = strchr(authority, '/');
     char host[256], request[8192];
-    if (!path || path == url+8 || (size_t)(path-url-8) >= sizeof host) return -1;
-    memcpy(host,url+8,path-url-8);
-    host[path-url-8] = 0;
-    if (strspn(host,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-") != strlen(host))
+    if (!path || path == authority || (size_t)(path-authority) >= sizeof host || strpbrk(url,"\r\n ")) return -1;
+    memcpy(host, authority, path-authority);
+    host[path-authority] = 0;
+    unsigned port = secure ? 443 : 80;
+    char *suffix = strchr(host, ':');
+    if (page && suffix) {
+        *suffix++ = 0;
+        if (strlen(suffix) > 5 || suffix[strspn(suffix, "0123456789")]) return -1;
+        port = strtoul(suffix, NULL, 10);
+        if (!port || port > 65535) return -1;
+    }
+    if (!host[0] || host[strspn(host,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-")])
         return -1;
     int len = snprintf(request,sizeof request,
-        "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Mozilla/5.0\r\nReferer: %s\r\n"
-        "Accept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
-        path,host,referer);
+        "GET %s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: Mozilla/5.0\r\n%s%s%s"
+        "Accept: %s\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+        path, (int)(path-authority), authority, referer ? "Referer: " : "", referer ? referer : "",
+        referer ? "\r\n" : "", page ? "text/html, text/plain, application/xhtml+xml" : "*/*");
     if (len <= 0 || (size_t)len >= sizeof request) return -1;
 
     struct stream s = {0};
     mbedtls_ssl_context tls;
     mbedtls_ssl_init(&tls);
-    int rc = dial(&s, host);
+    int rc = dial(&s, host, port);
     if (rc) {
-        if (!cancelled()) report("[TCP] %s %d",host,rc);
+        if (!page && !cancelled()) report("[TCP] %s %d",host,rc);
         goto end;
     }
-    rc = mbedtls_ssl_setup(&tls,&config);
-    if (!rc) rc = mbedtls_ssl_set_hostname(&tls,host);
-    mbedtls_ssl_set_bio(&tls,&s,send_bytes,read_bytes,NULL);
-    if (!rc) rc = mbedtls_ssl_handshake(&tls);
-    if (rc) {
-        if (cancelled()) goto end;
-        char reason[160];
-        mbedtls_strerror(rc,reason,sizeof reason);
-        report("[TLS] %s %d %s",host,rc,reason);
-        goto end;
+    if (secure) {
+        rc = mbedtls_ssl_setup(&tls,&config);
+        if (!rc) rc = mbedtls_ssl_set_hostname(&tls,host);
+        mbedtls_ssl_set_bio(&tls,&s,send_bytes,read_bytes,NULL);
+        if (!rc) rc = mbedtls_ssl_handshake(&tls);
+        if (rc) {
+            if (page) { page->error = PAGE_TLS; goto end; }
+            if (cancelled()) goto end;
+            char reason[160];
+            mbedtls_strerror(rc,reason,sizeof reason);
+            report("[TLS] %s %d %s",host,rc,reason);
+            goto end;
+        }
     }
     for (int sent = 0; sent < len; sent += rc) {
-        rc = mbedtls_ssl_write(&tls,(unsigned char *)request + sent,len-sent);
+        rc = secure ? mbedtls_ssl_write(&tls,(unsigned char *)request + sent,len-sent)
+                    : send_bytes(&s, (unsigned char *)request + sent, len-sent);
         if (rc <= 0) goto end;
     }
-    struct reader r = {.tls=&tls};
-    rc = response(&r,dest,limit,next,progress);
-    if (rc < 0 && rc != -10 && !cancelled()) report("[HTTP] %s 读取失败 %d",host,rc);
+    struct reader r = {.stream=&s, .tls=secure ? &tls : NULL};
+    rc = response(&r,dest,limit,next,progress,page);
+    if (page && rc == -6) page->error = PAGE_SIZE;
+    if (!page && rc < 0 && rc != -10 && !cancelled()) report("[HTTP] %s 读取失败 %d",host,rc);
 end:
     mbedtls_ssl_free(&tls);
     disconnect(&s);
@@ -344,9 +381,13 @@ int download(const char *url, uint8_t *dest, size_t limit, const char *referer, 
     strcpy(current,url);
     for (int hop=0; hop<5; hop++) {
         next[0] = 0;
-        int rc = request_url(current,dest,limit,referer,next,progress);
+        int rc = request_url(current,dest,limit,referer,next,progress,NULL);
         if (rc != -10) return rc;
         strcpy(current,next);
     }
     return -10;
+}
+
+int page_request(const char *url, uint8_t *body, char *next, struct page_response *page) {
+    return request_url(url, body, PAGE_CAP, NULL, next, NULL, page);
 }

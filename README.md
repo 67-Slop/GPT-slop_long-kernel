@@ -41,19 +41,30 @@ make window
 - **Notes** 输入文件名后按回车，再输入单行正文。用 `Tab` 或单击切换输入框，按退格键删除末尾字符。单击 `Save` 或在正文中按回车写入磁盘。可在 `serial0` 用 `Ctrl+Shift+V` 粘贴中文，结果显示在 `ramfb`。
 - **Terminal** 支持文件、系统和内层内核命令。输入 `help` 查看列表。
 
-从顶部的 `Window` 菜单使用网络和播放工具。
+从顶部的 `Window` 菜单打开以下工具。
 
 | 菜单项 | 操作 |
 | --- | --- |
 | `Ping Gateway` | 向 `10.0.2.2` 发一次请求，查看往返时间 |
 | `DNS Lookup...` | 输入域名，按回车或单击 `Look Up`，窗口显示前四个 IPv4 地址 |
 | `Play Video...` | 输入 BV 号或含 BV 号的 B 站链接，按回车或单击 `Play`。按 `q` 取消下载或停止播放 |
+| `Browser` | 输入网址，按回车或单击 `Go` 打开网页 |
 
 可在 `serial0` 用 `Ctrl+Shift+V` 粘贴域名或链接。全屏终端仍可使用 `ping`、`nslookup` 和 `play`。
 
 按 `Esc` 或单击右上角的离开图标回到全屏终端。若菜单或确认框已打开，`Esc` 会先关闭它。记事本关闭后保留当前草稿，退出桌面前会提示确认是否放弃未保存的修改。
 
 [桌面输入与窗口管理](desktop.long)、[窗口绘制](windows.long)、[网络与播放工具](actions.long)和[文件与记事本](notes.long)使用龙语编写。[图形模块](media/desktop.c)提供像素、字形、图标绘制。
+
+### 浏览网页
+
+在桌面打开 **Window → Browser**。输入 `example.org` 并按回车，浏览器默认使用 HTTPS。访问 HTTP 网站时需要写出 `http://`。也可以单击起始页上的 `info.cern.ch`，再点 `Browse the first website`。
+
+单击蓝色链接跳转，用滚轮或右侧箭头翻页。地址栏左侧依次为后退、前进和刷新。单击地址栏可重新输入网址，按 `Esc` 撤销编辑。加载期间桌面暂停响应其他操作，按 `Esc` 可取消请求。
+
+浏览器支持 UTF-8 的 HTML 和纯文本。网址使用 ASCII，最长 1023 字节。单页最多接收 512 KiB 未压缩内容，显示前 1024 行。不显示图片，不应用 CSS，不执行 JavaScript。
+
+[浏览器](browser.long)用龙语处理地址输入、历史记录、排版和链接点击。[网页模块](media/web.c)解析网址和 HTML，通过[网络模块](media/transport.c)在内核中请求网页。
 
 ### 保存并读回文件
 

@@ -37,15 +37,24 @@ void keyboard_open(void);
 #define UI_SCALE 2
 #define WIDTH (640 * UI_SCALE)
 #define HEIGHT (360 * UI_SCALE)
-#define GLYPH_SIZE (16 * UI_SCALE)
-#define GLYPH_STRIDE (GLYPH_SIZE / 4)
+#define TILE_SIZE 16
+#define TILE_STRIDE (TILE_SIZE / 4)
+#define GLYPH_SIZE (TILE_SIZE * UI_SCALE)
 uint64_t terminal_put(uint64_t byte);
 uint32_t *terminal_suspend(void);
 void terminal_resume(void);
 
 extern const struct {
     uint16_t index[65536];
-    uint8_t tile[][GLYPH_SIZE * GLYPH_STRIDE];
+    uint8_t tile[][TILE_SIZE * TILE_STRIDE];
 } font;
+
+// Match the integer pixel grid used by desk_sprite. Each source pixel is 2 bits.
+static inline unsigned glyph_level(const uint8_t *tile, unsigned x, unsigned y) {
+    x /= UI_SCALE;
+    y /= UI_SCALE;
+    return (tile[y * TILE_STRIDE + x / 4] >> (2 * (x % 4))) & 3;
+}
+
 void desktop_flush(const uint32_t *canvas);
 void desktop_shell(uint32_t *canvas, unsigned left, unsigned top);

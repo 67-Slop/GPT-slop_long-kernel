@@ -72,7 +72,7 @@ static void glyph(unsigned code) {
     uint32_t *row = pixels + (MARGIN_Y + y + UI_SCALE) * WIDTH + MARGIN_X + x;
     for (unsigned j = 0; j < GLYPH_SIZE; j++, row += WIDTH) {
         for (unsigned i = 0; i < width; i++)
-            row[i] = ink[(tile[j * GLYPH_STRIDE + i / 4] >> (2 * (i % 4))) & 3];
+            row[i] = ink[glyph_level(tile, i, j)];
     }
     x += width;
     if (code == ']' || code == '>') ink = text;
@@ -81,8 +81,9 @@ static void glyph(unsigned code) {
 // Keep the cursor below the glyph so CR and BS never damage it.
 static void cursor(uint32_t color) {
     if (x >= COLUMNS_PX) return;
-    uint32_t *line = pixels + (MARGIN_Y + y + LINE - 1) * WIDTH + MARGIN_X + x;
-    for (unsigned i = 0; i < CELL; i++) line[i] = color;
+    uint32_t *line = pixels + (MARGIN_Y + y + LINE - UI_SCALE) * WIDTH + MARGIN_X + x;
+    for (unsigned j = 0; j < UI_SCALE; j++, line += WIDTH)
+        for (unsigned i = 0; i < CELL; i++) line[i] = color;
 }
 
 uint64_t terminal_put(uint64_t byte) {

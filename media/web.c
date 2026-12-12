@@ -1,4 +1,4 @@
-#include "web.h"
+#include "script.h"
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -85,6 +85,15 @@ static bool resolve(char *dst, const char *base, const char *ref, size_t length)
 
 uint64_t web_link(uint64_t offset, uint64_t length) {
     if (offset >= PAGE_CAP || length > PAGE_CAP-offset) return 0;
+    if (length>11 && length<=16 && !memcmp(body+offset,"long-click:",11)) {
+        unsigned id=0;
+        for (unsigned i=11;i<length;i++) {
+            unsigned digit=(unsigned char)body[offset+i]-'0';
+            if (digit>9) return 0;
+            id=id*10+digit;
+        }
+        return id && id<=10000 ? 65536+id : 0;
+    }
     char url[URL_CAP];
     if (!resolve(url,current,body+offset,length)) return 0;
     size_t n = strlen(url);
@@ -94,6 +103,7 @@ uint64_t web_link(uint64_t offset, uint64_t length) {
 
 // High word = address length after redirects. Low word = page_status or HTTP status.
 uint64_t web_fetch(uint64_t dev, uint64_t mac, uint64_t length) {
+    script_close();
     web_clear_images();
     if (!resolve(current,NULL,(char *)workspace+256,length)) return (length<<32) | PAGE_URL;
     uint64_t start = millis();
@@ -119,7 +129,6 @@ uint64_t web_fetch(uint64_t dev, uint64_t mac, uint64_t length) {
             bitmap = page.picture ? web_decode(current,(const uint8_t *)body,n) : 0;
             if (page.picture && !bitmap) { status=PAGE_FORMAT; break; }
             plain = page.plain;
-            prepare_page();
             status = PAGE_OK;
             break;
         }
@@ -227,19 +236,61 @@ static struct attrs attributes(char *p,char *end) {
     return a;
 }
 
-// Only HTTP(S) subresources. Never downgrade an HTTPS document on a redirect.
+static bool same_origin(const char *url) {
+    const char *a=strchr(current+8,'/'), *b=strchr(url+8,'/');
+    return a && b && a-current==b-url && !strncasecmp(current,url,b-url);
+}
+
+// Enforce origin and transport restrictions again after each redirect.
 int web_resource(const char *url,unsigned kind,uint8_t *data,unsigned limit) {
     char dest[URL_CAP], next[4096];
     strcpy(dest,url);
     for (int hop=0;hop<3 && !cancelled();hop++) {
         if (!strncmp(current,"https:",6) && strncmp(dest,"https:",6)) break;
+        if (kind==DATA && !same_origin(dest)) break;
         struct page_response page={.kind=kind};
         next[0]=0;
         int n=page_request(dest,data,limit,next,&page);
+        if (kind==SCRIPT && page.plain && !same_origin(dest)) return -1;
         if (n!=-10) return n;
         if (!resolve(dest,dest,next,strlen(next))) break;
     }
     return -1;
+}
+
+int script_request(const char *ref, size_t size, bool is_data, char *output) {
+    char url[URL_CAP];
+    if (!resolve(url,current,ref,size)) return -1;
+    return web_resource(url,is_data ? DATA : SCRIPT,(uint8_t *)output,PAGE_CAP);
+}
+
+uint64_t web_scripts(void) {
+    if (plain || bitmap) return 0;
+    for (char *s=body; *s; s++) {
+        if ((*s=='<' && !strncasecmp(s,"<script",7)) ||
+            ((*s=='o'||*s=='O') && !strncasecmp(s,"onclick",7))) {
+            uint64_t count=script_open(body,current);
+            return count ? count : 0xffffffffu;
+        }
+    }
+    return 0;
+}
+
+uint64_t web_layout(uint64_t mode) {
+    if (mode) {
+        int n=script_markup(body,sizeof body);
+        if (n<0) {
+            script_close();
+            if (mode==2) return 0;
+            prepare_page();
+            return 0;
+        }
+        cursor=body;
+        document_end=body+n;
+        title=0;
+    }
+    prepare_page();
+    return 1;
 }
 
 uint64_t web_picture(uint64_t offset,uint64_t len) {

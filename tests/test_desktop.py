@@ -325,6 +325,86 @@ class DesktopTest(unittest.TestCase):
         self.wait_pixel(28, 115, "37aced")
         self.assertEqual(requests.count("/tile.png"), 2)
 
+    def test_browser_javascript_dom_fetch_and_interrupt(self):
+        requests = []
+        pages = {
+            "/": ("text/html", b"""
+                <style>body {background:#111222}</style>
+                <body><div id="app"></div>
+                <script type="application/json">{"skip":true}</script>
+                <script>const colors=['#123456','#334455']; let count=0;</script>
+                <script src="/start.js"></script>
+                <script>
+                document.addEventListener('DOMContentLoaded', async () => {
+                    const data = await (await fetch('./value.json')).json();
+                    if (document.title!=='Test' || atob(btoa(data.label))!=='OK') return;
+                    try { await fetch('/redirect'); return; } catch {}
+                    const button=document.createElement('button');
+                    button.textContent=data.label;
+                    button.addEventListener('click', () => {
+                        document.body.style.backgroundColor=colors[++count];
+                    });
+                    document.querySelector('#app').appendChild(button);
+                    setTimeout(() => document.body.style.backgroundColor=colors[count], 150);
+                });
+                </script></body>"""),
+            "/start.js": ("application/javascript", b"document.title='Test';"),
+            "/value.json": ("application/json", b'{"label":"OK"}'),
+            "/loop": ("text/html", b'<body style="background:#456789">Fallback<script>for(;;){}</script>'),
+            "/fresh": ("text/html", b"""
+                <body><script>throw Error('first script fails')</script>
+                <script>
+                if (typeof count==='undefined') document.body.innerHTML =
+                    '<div style="background:#abcdef">New page</div>';
+                </script></body>"""),
+        }
+
+        class Site(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", "http://other.invalid/blocked")
+                    self.end_headers()
+                    return
+                kind, data = pages[self.path]
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+
+        def visit(path):
+            self.click(222, 86)
+            self.vm.stdin.write(f"http://10.0.2.2:{site.server_port}{path}\r".encode())
+
+        self.command("desktop")
+        self.wait_pixel(13, 12, "d2b5fc")
+        self.click(117, 12)
+        self.click(123, 197)
+        self.wait_pixel(10, 42)
+        visit("/")
+        self.wait_pixel(30, 115, "123456")
+        self.wait_pixel(30, 130, "4c84af")
+        self.click(35, 121)
+        self.move(612, 300)
+        self.wait_pixel(30, 115, "334455")
+        self.assertEqual(requests, ["/", "/start.js", "/value.json", "/redirect"])
+        visit("/loop")
+        self.wait_pixel(30, 115, "456789")
+        visit("/fresh")
+        self.wait_pixel(27, 114, "abcdef")
+        self.click(622, 12)
+        self.assertIn("icmp_seq=", self.command("ping 10.0.2.2"))
+
     def test_window_network_and_video(self):
         self.command("desktop")
         self.wait_pixel(13, 12, "d2b5fc")

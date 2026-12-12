@@ -10,7 +10,7 @@ enum page_status {
     PAGE_FORMAT, PAGE_SIZE, PAGE_REDIRECT, PAGE_TIMEOUT
 };
 struct page_response {
-    enum { DOCUMENT, STYLESHEET, IMAGE } kind;
+    enum { DOCUMENT, STYLESHEET, IMAGE, SCRIPT, DATA } kind;
     bool plain, gzip, picture;
     unsigned error;
 };

@@ -18,7 +18,7 @@ compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compil
 .PHONY: build run tty-window window check
 build: $(ELF)
 
-build/kernel.long: $(CORE) console.long screen.long play.long style.long browser.long actions.long desktop.long windows.long notes.long boot.long Makefile
+build/kernel.long: $(CORE) console.long screen.long play.long style.long script.long browser.long actions.long desktop.long windows.long notes.long boot.long Makefile
 	@mkdir -p "$(@D)"
 	cat $(filter %.long,$^) > "$@"
 
@@ -75,7 +75,10 @@ $(MEDIA)/.mbedtls: $(MEDIA)/.sources media/tls_config.h
 $(MEDIA)/include/stb_image.h: media/image.sh
 	bash $< "$@"
 
-$(MEDIA)/platform/kernel.ld: $(MEDIA)/include/stb_image.h $(MEDIA)/.ffmpeg $(MEDIA)/.mbedtls $(wildcard media/*.[ch] media/arch/*.h) \
+$(MEDIA)/quickjs/.ready: media/quickjs.sh
+	bash $< "$(@D)"
+
+$(MEDIA)/platform/kernel.ld: $(MEDIA)/quickjs/.ready media/dom.js $(MEDIA)/include/stb_image.h $(MEDIA)/.ffmpeg $(MEDIA)/.mbedtls $(wildcard media/*.[ch] media/arch/*.h) \
                             media/kernel.ld media/Makefile media/font.py /etc/ssl/certs/ca-certificates.crt
 	$(MAKE) -f media/Makefile link
 

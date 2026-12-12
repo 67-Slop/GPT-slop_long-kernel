@@ -252,7 +252,7 @@ static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, p
         else report("[HTTP] %d", status);
         return -2;
     }
-    bool chunked = false;
+    bool chunked = false, nosniff = false, javascript = false;
     size_t left = SIZE_MAX;
     for (;;) {
         int n = line(r, header, sizeof header);
@@ -273,11 +273,17 @@ static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, p
                 return -4;
             }
         }
+        if (!strcasecmp(header,"X-Content-Type-Options") && !strcasecmp(value,"nosniff")) nosniff=true;
         if (page && !redirect && !strcasecmp(header, "Content-Type")) {
             value[strcspn(value, "; \t")] = 0;
             page->plain = !strcasecmp(value, "text/plain");
             page->picture = !strcasecmp(value,"image/png") || !strcasecmp(value,"image/jpeg");
-            bool allowed = page->kind == IMAGE ? page->picture :
+            javascript = !strcasecmp(value,"text/javascript") || !strcasecmp(value,"application/javascript") ||
+                         !strcasecmp(value,"application/x-javascript") || !strcasecmp(value,"text/ecmascript");
+            bool allowed = page->kind == SCRIPT ? (javascript || page->plain) :
+                           page->kind == DATA ? (page->plain || !strcasecmp(value,"application/json") ||
+                            !strcasecmp(value,"text/html")) :
+                           page->kind == IMAGE ? page->picture :
                            page->kind == STYLESHEET ? !strcasecmp(value,"text/css") :
                            page->picture || page->plain || !strcasecmp(value,"text/html") || !strcasecmp(value,"application/xhtml+xml");
             if (!allowed) {
@@ -287,6 +293,7 @@ static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, p
         }
     }
     if (redirect) return *next ? -10 : -2;
+    if (page && page->kind==SCRIPT && !javascript && (nosniff || !page->plain)) return -4;
     size_t total = 0;
     do {
         if (chunked) {
@@ -342,7 +349,7 @@ static int request_url(const char *url, uint8_t *dest, size_t limit, const char 
         "GET %s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: Mozilla/5.0\r\n%s%s%s"
         "Accept: %s\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
         path, (int)(path-authority), authority, referer ? "Referer: " : "", referer ? referer : "",
-        referer ? "\r\n" : "", !page ? "*/*" : page->kind == IMAGE ? "image/png, image/jpeg" :
+        referer ? "\r\n" : "", !page || page->kind == SCRIPT || page->kind == DATA ? "*/*" : page->kind == IMAGE ? "image/png, image/jpeg" :
         page->kind == STYLESHEET ? "text/css" : "text/html, text/plain, application/xhtml+xml, image/png, image/jpeg");
     if (len <= 0 || (size_t)len >= sizeof request) return -1;
 

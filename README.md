@@ -9,7 +9,7 @@
 在 Ubuntu 上安装依赖后，在项目目录启动窗口。
 
 ```sh
-sudo apt install build-essential qemu-system-riscv qemu-system-gui curl ca-certificates python3-pil fontconfig fonts-dejavu-core fonts-noto-cjk
+sudo apt install build-essential pkg-config libglib2.0-dev qemu-system-riscv qemu-system-gui curl ca-certificates python3-pil fontconfig fonts-dejavu-core fonts-noto-cjk
 rustup target add riscv64imac-unknown-none-elf riscv64gc-unknown-none-elf
 make window
 ```
@@ -20,7 +20,7 @@ make window
 
 ### 使用命令行
 
-`make window` 默认打开 1280×720 的 `ramfb`。等到 `nontty>` 出现，输入 `help` 并按回车。英文命令可以直接在这里输入。粘贴中文或网址时，切到 `serial0`，点击终端后按 `Ctrl+Shift+V`。两个标签页共用当前输入行。
+`make window` 默认打开 1280×720 的 `ramfb`。等到 `nontty>` 出现，输入 `help` 并按回车。在 `ramfb` 或 `serial0` 中按 `Ctrl+V` 或 `Ctrl+Shift+V`，即可将宿主机剪贴板的第一行文字粘贴到当前输入框。粘贴后手动按回车提交。
 
 外层 `nontty>` 和内层 `ttyS1>` 都支持用 `Backspace` 删除行尾字符。中文一次删除一个字。每行最多 2048 字节，超长的行不会执行。
 
@@ -38,7 +38,7 @@ make window
 运行 `make window`，在 `nontty>` 输入 `desktop` 并按回车。使用 `ramfb` 标签页操作鼠标。单击右侧图标打开窗口，按住标题栏拖动，单击左上角的叉号关闭。顶部的 `Window` 菜单可以找回被遮住的窗口。右上角显示本次开机后的计时。
 
 - **Files** 列出 `longfs.img` 中的文件。单击文件名打开记事本。单击 `Delete` 并确认后，文件会从磁盘删除。
-- **Notes** 输入文件名后按回车，再输入单行正文。用 `Tab` 或单击切换输入框，按退格键删除末尾字符。单击 `Save` 或在正文中按回车写入磁盘。可在 `serial0` 用 `Ctrl+Shift+V` 粘贴中文，结果显示在 `ramfb`。
+- **Notes** 输入文件名后按回车，再输入单行正文。用 `Tab` 或单击切换输入框，按退格键删除末尾字符。单击 `Save` 或在正文中按回车写入磁盘。正文支持粘贴中文。
 - **Terminal** 支持文件、系统和内层内核命令。输入 `help` 查看列表。
 
 从顶部的 `Window` 菜单打开以下工具。
@@ -50,7 +50,7 @@ make window
 | `Play Video...` | 输入 BV 号或含 BV 号的 B 站链接，按回车或单击 `Play`。按 `q` 取消下载或停止播放 |
 | `Browser` | 输入网址，按回车或单击 `Go` 打开网页 |
 
-可在 `serial0` 用 `Ctrl+Shift+V` 粘贴域名或链接。全屏终端仍可使用 `ping`、`nslookup` 和 `play`。
+单击输入框后可直接粘贴域名或链接。全屏终端仍可使用 `ping`、`nslookup` 和 `play`。
 
 按 `Esc` 或单击右上角的离开图标回到全屏终端。若菜单或确认框已打开，`Esc` 会先关闭它。记事本关闭后保留当前草稿，退出桌面前会提示确认是否放弃未保存的修改。
 

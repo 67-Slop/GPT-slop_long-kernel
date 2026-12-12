@@ -2,6 +2,7 @@
 
 LONG_BIN ?= $(if $(wildcard ../GPT-slop_long/long_bin),../GPT-slop_long/long_bin,long_bin)
 QEMU ?= qemu-system-riscv64
+HOSTCC ?= cc
 ELF := build/boot.elf
 CORE := uart.long virtio.long net.long block.long fs.long ipv4.long icmp.long udp.long dns.long command.long vm.long
 MEDIA := build/media
@@ -95,8 +96,15 @@ build/player.elf: $(ELF)
 
 tty-window: window
 
-window: $(ELF) longfs.img
-	python3 tools/window.py "$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) $(DISK_FLAGS) $(MEDIA_FLAGS) $(GTK_FLAGS) -kernel "$<"
+build/window-paste.so: tools/window-paste.c Makefile
+	@mkdir -p "$(@D)"
+	$(HOSTCC) -std=c11 -O2 -Wall -fPIC -shared -Wl,-z,defs "$<" -o "$@.tmp" \
+		$$(pkg-config --cflags --libs gobject-2.0) -l:libgtk-3.so.0 -l:libgdk-3.so.0
+	mv "$@.tmp" "$@"
+
+window: $(ELF) longfs.img build/window-paste.so
+	GTK_MODULES="$(abspath build/window-paste.so)$${GTK_MODULES:+:$$GTK_MODULES}" \
+		"$(QEMU)" $(VIRT_FLAGS) $(NET_FLAGS) $(DISK_FLAGS) $(MEDIA_FLAGS) $(GTK_FLAGS) -kernel "$<"
 
 check: build/kernel.long build/middle.long
 	"$(LONG_BIN)" check --target qemu-rv64 --platform-dir media "$<"
@@ -105,6 +113,7 @@ check: build/kernel.long build/middle.long
 # Keep the persistent disk, cross toolchain and third-party libraries with their stamps.
 .PHONY: clean
 clean:
+	$(RM) build/window-paste.so build/window-paste.so.tmp
 	$(RM) build/boot.elf build/player.elf build/middle.elf build/leaf.img build/guest.img
 	$(RM) build/kernel.long build/middle.long build/player.long build/platform/runtime.rs build/platform/kernel.ld
 	$(RM) build/media/*.o build/media/*.d build/media/panels.bin build/media/font.bin

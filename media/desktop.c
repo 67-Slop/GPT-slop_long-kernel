@@ -56,7 +56,7 @@ uint64_t desk_text(uint64_t left, uint64_t top, uint64_t address, uint64_t len,
         for (unsigned j = 0; j < GLYPH_SIZE; j++) {
             uint32_t *row = canvas + (py+j) * WIDTH + px;
             for (unsigned k = 0; k < cells[i].w * UI_SCALE; k++) {
-                unsigned a = glyph_level(tile, k, j);
+                unsigned a = (tile[j*GLYPH_STRIDE + k/4] >> (2 * (k%4))) & 3;
                 if (a) row[k] = tint(row[k], color, a);
             }
         }

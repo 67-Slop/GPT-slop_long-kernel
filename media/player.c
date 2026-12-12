@@ -33,8 +33,10 @@ static struct {
     int pending, frames, shown;
     unsigned head, ready;
     int64_t epoch, last_advance, wall_start;
-    int64_t last_pts, last_present, jitter, peak;
-    int64_t next_pts;
+    int64_t last_pts, last_present, dropping_since, jitter, peak;
+    int64_t origin, next_pts, silence;
+    int64_t sync_sum, sync_peak;
+    unsigned sync_count;
     bool sound, done;
 } movie;
 
@@ -167,6 +169,11 @@ static int draw(AVFrame *frame, uint32_t *dest) {
 
 static int64_t now_us(void) { return ticks() / 10; }
 
+static int64_t start_us(const AVStream *stream) {
+    return stream->start_time == AV_NOPTS_VALUE ? 0 :
+        av_rescale_q(stream->start_time, stream->time_base, AV_TIME_BASE_Q);
+}
+
 static int prepare_picture(void) {
     struct track *v = &movie.video;
     int rc = decode(v);
@@ -176,11 +183,10 @@ static int prepare_picture(void) {
     }
     AVFrame *f = v->frame;
     AVStream *stream = v->stream;
-    int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
     int64_t pts = f->best_effort_timestamp;
     struct picture *picture = &queue[(movie.head + movie.ready) % BUFFERED];
     picture->pts = pts == AV_NOPTS_VALUE ? movie.next_pts :
-        av_rescale_q(pts - start, stream->time_base, AV_TIME_BASE_Q);
+        av_rescale_q(pts, stream->time_base, AV_TIME_BASE_Q) - movie.origin;
     int64_t duration = av_rescale_q(f->duration, stream->time_base, AV_TIME_BASE_Q);
     if (duration <= 0 && stream->avg_frame_rate.num > 0 && stream->avg_frame_rate.den > 0)
         duration = av_rescale_q(1, av_inv_q(stream->avg_frame_rate), AV_TIME_BASE_Q);
@@ -197,22 +203,38 @@ static int64_t audio_us(int periods) {
     return (int64_t)periods * PERIOD * 1000000 / 48000;
 }
 
-static int audio_fill(int target) {
-    struct track *t = &movie.audio;
+// Used descriptors measure audio accepted by the device, not audio queued by the guest.
+static bool sync_audio(void) {
     int played = sound_progress();
-    if (played < 0) return -1;
+    if (played < 0) return false;
     int64_t now = now_us();
     if (played != movie.played) {
         movie.played = played;
         movie.last_advance = now;
-        // Completions arrive in batches. Slew the continuous clock only for
-        // drift larger than one audio period, never step it on every packet.
         int64_t drift = now - movie.epoch - audio_us(played);
-        if (drift > audio_us(1)) movie.epoch += 500;
-        if (drift < -audio_us(1)) movie.epoch -= 500;
+        // Follow batching jitter gently, but re-anchor immediately after an underrun.
+        if (drift > audio_us(2) || drift < -audio_us(2)) movie.epoch += drift;
+        else if (drift > audio_us(1)) movie.epoch += 500;
+        else if (drift < -audio_us(1)) movie.epoch -= 500;
+    } else if (movie.periods > played) {
+        if (now - movie.last_advance > 500000) return false;
+        // Do not extrapolate past the next period while the device is stalled.
+        int64_t limit = now - audio_us(played + 1);
+        if (movie.epoch < limit) movie.epoch = limit;
     }
-    if (movie.periods > played && now - movie.last_advance > 2000000) return -1;
-    while (movie.periods-played < target && !cancelled()) {
+    return true;
+}
+
+static int audio_fill(int target) {
+    struct track *t = &movie.audio;
+    while (movie.periods - movie.played < target && !cancelled()) {
+        if (movie.silence && movie.pending < PERIOD) {
+            int n = PERIOD - movie.pending;
+            if (movie.silence < n) n = (int)movie.silence;
+            memset(movie.pcm + movie.pending*2, 0, n*4);
+            movie.pending += n;
+            movie.silence -= n;
+        }
         if (movie.pending < PERIOD && !t->ended) {
             int rc = decode(t);
             if (rc < 0) return rc;
@@ -253,16 +275,24 @@ uint64_t video_open(uint64_t dev, uint64_t mac, uint64_t arg) {
     av_log_set_level(AV_LOG_ERROR);
     rc = open_track(&movie.video,AVMEDIA_TYPE_VIDEO);
     if (rc) { report("[播放] 视频轨打开失败 %d",rc); return 0; }
+    // Both tracks use one MP4 timeline. A later audio track needs leading silence.
+    movie.origin = start_us(movie.video.stream);
+    rc = open_track(&movie.audio,AVMEDIA_TYPE_AUDIO);
+    if (!rc) {
+        int64_t start = start_us(movie.audio.stream);
+        if (start < movie.origin) movie.origin = start;
+        movie.silence = av_rescale(start - movie.origin, 48000, AV_TIME_BASE);
+    } else if (rc != AVERROR_STREAM_NOT_FOUND) {
+        report("[播放] 音轨打开失败 %d",rc); return 0;
+    }
+    movie.next_pts = start_us(movie.video.stream) - movie.origin;
     while (movie.ready < BUFFERED && !movie.video.ended) {
         if (prepare_picture() < 0 || cancelled()) return 0;
     }
     if (!movie.ready) { report("[播放] 没有可显示的视频帧。"); return 0; }
-    rc = open_track(&movie.audio,AVMEDIA_TYPE_AUDIO);
-    if (!rc) {
+    if (movie.audio.stream) {
         movie.sound = sound_open();
-        if (!movie.sound) { report("[播放] 声卡不可用。"); return 0; }
-    } else if (rc != AVERROR_STREAM_NOT_FOUND) {
-        report("[播放] 音轨打开失败 %d",rc); return 0;
+        if (!movie.sound) report("[播放] 声卡不可用，继续静音播放。");
     }
     AVCodecContext *v = movie.video.codec;
     report("[播放] %s %dx%d - %s - 在 ramfb 观看，按 q 停止。",
@@ -287,6 +317,13 @@ static void present(const struct picture *picture) {
         movie.jitter += error;
         if (error > movie.peak) movie.peak = error;
     }
+    if (movie.sound && movie.periods > movie.played) {
+        int64_t delta = picture->pts - audio_us(movie.played);
+        if (delta < 0) delta = -delta;
+        movie.sync_sum += delta;
+        if (delta > movie.sync_peak) movie.sync_peak = delta;
+        movie.sync_count++;
+    }
     movie.last_present = now;
     movie.last_pts = picture->pts;
     movie.shown++;
@@ -294,10 +331,13 @@ static void present(const struct picture *picture) {
 
 uint64_t video_step(void) {
     if (cancelled()) return 0;
-    if (movie.sound && audio_fill(movie.shown ? 16 : 2) < 0) {
-        report("[播放] 音频交付失败。");
-        return 0;
+    if (movie.sound && (!sync_audio() || audio_fill(16) < 0)) {
+        sound_close();
+        movie.sound = false;
+        movie.epoch = now_us() - audio_us(movie.played);
+        report("[播放] 音频中断，继续静音播放。");
     }
+    if (cancelled()) return 0;
     if (!movie.ready) {
         if (now_us() - movie.epoch < movie.next_pts ||
             (movie.sound && (!movie.audio.ended || movie.periods != movie.played))) {
@@ -310,22 +350,34 @@ uint64_t video_step(void) {
     const struct picture *front = &queue[movie.head];
     int64_t now = now_us();
     int64_t left = movie.epoch + front->pts - now;
-    // Bound the lead if the host audio device stops returning buffers.
-    if (movie.sound && movie.periods > movie.played && now - movie.last_advance > audio_us(3)) {
-        movie.epoch = now - audio_us(movie.played + 1);
-        wait_us(4000);
-        return 1;
-    }
     if (left > 1000) {
+        if (movie.ready < BUFFERED && !movie.video.ended && left > 25000)
+            return prepare_picture() >= 0;
         wait_us(left > 5000 ? 4000 : left - 500);
         return 1;
     }
     while (now_us() < movie.epoch + front->pts) {}
     unsigned next = (movie.head + 1) % BUFFERED;
-    bool superseded = movie.ready > 1 && queue[next].pts <= now - movie.epoch;
-    if (!movie.shown || (!superseded && left > -100000)) present(front);
+    // Under load prefer the newest due frame. Refill the second slot only
+    // when there is enough lead to decode without delaying presentation.
+    if (movie.ready > 1 && queue[next].pts <= now - movie.epoch) {
+        movie.frames++;
+        movie.ready--;
+        movie.head = next;
+        front = &queue[next];
+        left = movie.epoch + front->pts - now;
+    }
+    // Skip disposable pictures to catch up. Bound consecutive drops so that
+    // sustained overload cannot leave the same picture up indefinitely.
+    if (left < -25000) movie.video.codec->skip_frame = AVDISCARD_NONREF;
+    else if (left > -5000) movie.video.codec->skip_frame = AVDISCARD_DEFAULT;
+    if (left < -60000 && !movie.dropping_since) movie.dropping_since = now;
+    if (left >= -60000 || !movie.shown || movie.video.ended || now - movie.dropping_since >= 100000) {
+        present(front);
+        movie.dropping_since = 0;
+    }
     movie.frames++;
-    movie.head = next;
+    movie.head = (movie.head + 1) % BUFFERED;
     movie.ready--;
     if (!movie.video.ended && prepare_picture() < 0) return 0;
     return 1;
@@ -339,6 +391,9 @@ uint64_t video_close(void) {
                movie.done ? "完成" : "停止",movie.shown,movie.frames,
                (unsigned)((uint64_t)movie.played*PERIOD*1000/48000),
                (unsigned long)(movie.wall_start ? (now_us()-movie.wall_start)/1000 : 0));
+        if (movie.sync_count)
+            report("[播放] 画面与声卡进度偏差 - 平均 %lu us，最大 %lu us",
+                   (unsigned long)(movie.sync_sum / movie.sync_count), (unsigned long)movie.sync_peak);
         if (movie.shown > 1)
             report("[播放] 帧间隔偏差 - 平均 %lu us，最大 %lu us",
                    (unsigned long)(movie.jitter / (movie.shown - 1)), (unsigned long)movie.peak);

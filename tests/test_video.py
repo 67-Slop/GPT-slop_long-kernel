@@ -109,6 +109,13 @@ class VideoTest(unittest.TestCase):
                 self.assertIsNotNone(done)
                 shown, total, audio, elapsed = map(int,done.groups())
                 self.assertGreater(shown, total*.90)
+                self.assertNotIn("静音播放", result)
+                sync = re.search(r"画面与声卡进度偏差 - 平均 (\d+) us，最大 (\d+) us", result)
+                self.assertIsNotNone(sync)
+                mean_sync, peak_sync = map(int, sync.groups())
+                # The device completes 1024-sample periods at 48 kHz (21.33 ms).
+                self.assertLess(mean_sync, 35000)
+                self.assertLess(peak_sync, 150000)
                 pacing = re.search(r"帧间隔偏差 - 平均 (\d+) us，最大 (\d+) us", result)
                 self.assertIsNotNone(pacing)
                 # Count delivery jitter against the actual PTS gap, including variable-rate clips.

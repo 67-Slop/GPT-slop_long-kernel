@@ -1,6 +1,6 @@
 # GPT-slop_long-kernel
 
-龙语内核运行在 QEMU RISC-V `virt` 机器上。外层可以保存文本文件、播放 B 站公开视频、查询域名和启动内层龙语内核。
+龙语内核运行在 QEMU RISC-V `virt` 机器上。外层可以保存文本文件、浏览网页、播放 B 站公开视频、查询域名和启动内层龙语内核。
 
 ## 构建与运行
 
@@ -14,7 +14,7 @@ rustup target add riscv64imac-unknown-none-elf riscv64gc-unknown-none-elf
 make window
 ```
 
-第一次构建内核时，[构建脚本](media/deps.sh)下载并校验 FFmpeg、Mbed TLS、lwIP 和 jsmn。系统缺少裸机工具链时，脚本通过 `apt-get download` 获取交叉编译器、Binutils 和 Picolibc，解压到 `build/cross`。构建产物保存在 `build/`。
+第一次构建内核时，[构建脚本](media/deps.sh)下载并校验 FFmpeg、Mbed TLS、lwIP 和 jsmn。[图片依赖脚本](media/image.sh)单独下载并校验 stb_image。系统缺少裸机工具链时，脚本通过 `apt-get download` 获取交叉编译器、Binutils 和 Picolibc，解压到 `build/cross`。构建产物保存在 `build/`。
 
 `make window` 和 `make run` 都启动 `build/boot.elf`，为客机分配 512 MiB 内存，共用 `longfs.img`。切换启动方式前，先用 `shutdown` 退出当前实例。
 
@@ -62,9 +62,15 @@ make window
 
 单击蓝色链接跳转，用滚轮或右侧箭头翻页。地址栏左侧依次为后退、前进和刷新。单击地址栏可重新输入网址，按 `Esc` 撤销编辑。加载期间桌面暂停响应其他操作，按 `Esc` 可取消请求。
 
-浏览器支持 UTF-8 的 HTML 和纯文本。网址使用 ASCII，最长 1023 字节。单页最多接收 512 KiB 未压缩内容，显示前 1024 行。不显示图片，不应用 CSS，不执行 JavaScript。
+输入 `www.bilibili.com/video/BV17x411w7KC/` 可以试读 B 站视频页。网页提供 Open Graph 封面时，浏览器会在正文上方显示封面、标题和摘要。浏览器不执行 JavaScript，遇到动态验证码时无法继续。播放视频请用 **Window → Play Video...**。
 
-[浏览器](browser.long)用龙语处理地址输入、历史记录、排版和链接点击。[网页模块](media/web.c)解析网址和 HTML，通过[网络模块](media/transport.c)在内核中请求网页。
+浏览器可以打开 UTF-8 HTML、纯文本和 PNG、JPEG 图片。网页内的图片等比缩放，单击带链接的图片可以跳转。加载失败时显示图片的替代文本。
+
+支持行内样式、`<style>` 和前两张外部样式表。可用标签、类、ID 和简单的标签加类名或 ID 选择器。支持文字和背景颜色、粗体、下划线、左右或居中对齐、隐藏元素和图片像素宽度。页面按单列排版。
+
+网址使用 ASCII，最长 1023 字节。主文档解压后最多 512 KiB，显示前 1024 行。单页最多尝试加载 8 张不同的图片，每张最多 1 MiB，解码后合计最多 4194304 像素。
+
+[浏览器](browser.long)和[样式与图片排版](style.long)使用龙语实现。C 模块负责[网络传输](media/transport.c)、[网页分词](media/web.c)、[样式解析](media/css.c)和[图片解码](media/image.c)。
 
 ### 保存并读回文件
 

@@ -10,7 +10,8 @@ static _Alignas(64) uint8_t workspace[32768 + 1024 * 2048];
 static char body[PAGE_CAP + 1], current[URL_CAP];
 static char *cursor, *document_end;
 static bool plain;
-static uint64_t title;
+static void prepare_page(void);
+static uint64_t title, bitmap;
 uint64_t web_title(void) { return title; }
 uint64_t web_workspace(void) { return (uintptr_t)workspace; }
 uint64_t web_document(void) { return (uintptr_t)body; }
@@ -93,6 +94,7 @@ uint64_t web_link(uint64_t offset, uint64_t length) {
 
 // High word = address length after redirects. Low word = page_status or HTTP status.
 uint64_t web_fetch(uint64_t dev, uint64_t mac, uint64_t length) {
+    web_clear_images();
     if (!resolve(current,NULL,(char *)workspace+256,length)) return (length<<32) | PAGE_URL;
     uint64_t start = millis();
     page_wait(true);
@@ -101,7 +103,7 @@ uint64_t web_fetch(uint64_t dev, uint64_t mac, uint64_t length) {
         for (int hop = 0; hop < 5; hop++) {
             char next[4096] = {0};
             struct page_response page = {.error=PAGE_NETWORK};
-            int n = page_request(current,(uint8_t *)body,next,&page);
+            int n = page_request(current,(uint8_t *)body,PAGE_CAP,next,&page);
             if (cancelled()) break;
             if (n == -10) {
                 status = PAGE_REDIRECT;
@@ -114,13 +116,16 @@ uint64_t web_fetch(uint64_t dev, uint64_t mac, uint64_t length) {
             cursor = body;
             document_end = body+n;
             if (n >= 3 && !memcmp(body,"\xef\xbb\xbf",3)) cursor += 3;
+            bitmap = page.picture ? web_decode(current,(const uint8_t *)body,n) : 0;
+            if (page.picture && !bitmap) { status=PAGE_FORMAT; break; }
             plain = page.plain;
+            prepare_page();
             status = PAGE_OK;
             break;
         }
     }
     if (cancelled()) status = millis()-start >= 30000 ? PAGE_TIMEOUT : PAGE_STOPPED;
-    page_wait(false);
+    if (status!=PAGE_OK) page_wait(false);
     size_t n = strlen(current);
     memcpy(workspace+256,current,n);
     return ((uint64_t)n<<32) | status;
@@ -166,32 +171,175 @@ static uint64_t token(unsigned type, char *start, unsigned length, unsigned cell
     return ((uint64_t)(start-body)<<32) | (cells<<20) | (length<<8) | type;
 }
 
-static uint64_t anchor(char *p, char *end) {
-    while (p < end) {
-        while (p < end && isspace((unsigned char)*p)) p++;
-        char *name = p;
-        while (p < end && !isspace((unsigned char)*p) && *p!='=') p++;
-        bool href = p-name==4 && !strncasecmp(name,"href",4);
-        while (p < end && isspace((unsigned char)*p)) p++;
+struct part { char *s; size_t len; };
+struct attrs {
+    struct part id, classes, style, href, src, alt, width, prop, content, rel;
+    bool hidden;
+};
+static uint64_t summary, poster, alternate, pending;
+static char names[129][16];
+static unsigned depth, sheets;
+static bool pop, collect;
+static uint64_t range(struct part p) {
+    if (!p.len || p.len>=URL_CAP) return 0;
+    return ((uint64_t)(p.s-body)<<32) | (unsigned)decode(p.s,p.s+p.len);
+}
+uint64_t web_meta(uint64_t index) { return index==0 ? poster : index==1 ? summary : alternate; }
+
+static bool equals(struct part p,const char *s) {
+    return p.len==strlen(s) && !strncasecmp(p.s,s,p.len);
+}
+static void copy(char *dst, size_t size, struct part p) {
+    if (p.len>=size) p.len=0;
+    if (p.len) memcpy(dst,p.s,p.len);
+    dst[p.len]=0;
+}
+
+static struct attrs attributes(char *p,char *end) {
+    struct attrs a={0};
+    while (p<end) {
+        while (p<end && isspace((unsigned char)*p)) p++;
+        char *start=p;
+        while (p<end && !isspace((unsigned char)*p) && *p!='=') p++;
+        struct part key={start,p-start};
+        if (equals(key,"hidden")) a.hidden=true;
+        while (p<end && isspace((unsigned char)*p)) p++;
         if (p==end || *p!='=') continue;
         p++;
-        while (p < end && isspace((unsigned char)*p)) p++;
+        while (p<end && isspace((unsigned char)*p)) p++;
         if (p==end) break;
-        char q = (*p=='\'' || *p=='"') ? *p++ : 0;
-        char *v = p;
-        while (p < end && (q ? *p != q : !isspace((unsigned char)*p))) p++;
-        if (href && p>v && p-v < URL_CAP && *v!='#') return token(5,v,decode(v,p),0);
-        if (p < end) p++;
+        char q=(*p=='\'' || *p=='"') ? *p++ : 0;
+        char *v=p;
+        while (p<end && (q ? *p!=q : !isspace((unsigned char)*p))) p++;
+        struct part val={v,p-v};
+        if (equals(key,"href")) a.href=val;
+        if (equals(key,"rel")) a.rel=val;
+        if (equals(key,"style")) a.style=val;
+        if (equals(key,"class")) a.classes=val;
+        if (equals(key,"id")) a.id=val;
+        if (equals(key,"width")) a.width=val;
+        if (equals(key,"src") || (!a.src.len && equals(key,"data-src"))) a.src=val;
+        if (equals(key,"alt")) a.alt=val;
+        if (equals(key,"content")) a.content=val;
+        if (equals(key,"property") || equals(key,"name")) a.prop=val;
+        if (p<end) p++;
     }
-    return 6;
+    return a;
+}
+
+// Only HTTP(S) subresources. Never downgrade an HTTPS document on a redirect.
+int web_resource(const char *url,unsigned kind,uint8_t *data,unsigned limit) {
+    char dest[URL_CAP], next[4096];
+    strcpy(dest,url);
+    for (int hop=0;hop<3 && !cancelled();hop++) {
+        if (!strncmp(current,"https:",6) && strncmp(dest,"https:",6)) break;
+        struct page_response page={.kind=kind};
+        next[0]=0;
+        int n=page_request(dest,data,limit,next,&page);
+        if (n!=-10) return n;
+        if (!resolve(dest,dest,next,strlen(next))) break;
+    }
+    return -1;
+}
+
+uint64_t web_picture(uint64_t offset,uint64_t len) {
+    char url[URL_CAP];
+    if (bitmap) return bitmap;
+    if (offset>=PAGE_CAP || len>PAGE_CAP-offset || !resolve(url,current,body+offset,len)) return 0;
+    return web_decode(url,NULL,0);
+}
+
+static void metadata(const char *tag,struct attrs a) {
+    if (!strcmp(tag,"meta")) {
+        if (!poster && equals(a.prop,"og:image")) poster=range(a.content);
+        if (!summary && (equals(a.prop,"description") || equals(a.prop,"og:description")))
+            summary=range(a.content);
+    }
+    if (sheets<2 && !strcmp(tag,"link") && equals(a.rel,"stylesheet")) {
+        uint64_t ref=range(a.href);
+        char url[URL_CAP];
+        if (!ref || !resolve(url,current,body+(ref>>32),(unsigned)ref)) return;
+        sheets++;
+        static char css[128*1024];
+        int n=web_resource(url,STYLESHEET,(uint8_t *)css,sizeof css);
+        if (n>0) web_stylesheet(css,css+n);
+    }
+}
+
+static bool is_void(const char *tag) {
+    static const char *tags[]={"img","link","meta","br","hr","input","source","area",
+                               "base","col","embed","param","track","wbr"};
+    for (unsigned i=0;i<sizeof tags/sizeof *tags;i++) if (!strcmp(tag,tags[i])) return true;
+    return false;
+}
+
+static uint64_t marker(const char *tag,bool closing,struct attrs a) {
+    if (!strcmp(tag,"img")) {
+        // Keep fallback text within one span and cut only at a glyph boundary.
+        uint64_t text=range(a.alt);
+        unsigned width=0, bytes=0;
+        while (bytes<(unsigned)text) {
+            unsigned char c=a.alt.s[bytes];
+            unsigned cells=(c&192)==128 ? 0 : c<128 ? 1 : 2;
+            if (width+cells>60 || bytes>=512) break;
+            width+=cells;
+            bytes++;
+        }
+        alternate=width ? token(1,body+(text>>32),bytes,width) : 0;
+        uint64_t src=range(a.src);
+        return token(9,body+(src>>32),(unsigned)src,0);
+    }
+    if (!strcmp(tag,"a")) {
+        if (closing || !a.href.len || *a.href.s=='#') return 6;
+        uint64_t ref=range(a.href);
+        return ref ? token(5,body+(ref>>32),(unsigned)ref,0) : 6;
+    }
+    if (tag[0]=='h' && tag[1]>='1' && tag[1]<='6' && !tag[2]) return closing ? 7 : 4;
+    if (!strcmp(tag,"p") || !strcmp(tag,"section") || !strcmp(tag,"article")) return 8;
+    if (!strcmp(tag,"br") || !strcmp(tag,"div") || !strcmp(tag,"li") || !strcmp(tag,"tr") ||
+        !strcmp(tag,"hr") || !strcmp(tag,"pre") || !strcmp(tag,"header") || !strcmp(tag,"footer")) return 3;
+    if (!strcmp(tag,"td") || !strcmp(tag,"th")) return 2;
+    return 0;
+}
+
+static uint64_t element(const char *tag,bool closing,struct attrs a) {
+    if (!tag[0] || tag[0]=='!' || tag[0]=='?') return 0;
+    if (closing) {
+        unsigned level=depth;
+        while (level && strcmp(tag,names[level])) level--;
+        if (!level) return 0;
+        depth=level-1;
+        uint64_t token=marker(tag,true,a);
+        uint64_t restore=((uint64_t)depth<<32) | 11;
+        if (!token) return restore;
+        pending=restore;
+        return token;
+    }
+    if (depth>=128) return 0;
+    strcpy(names[++depth],tag);
+    pop=is_void(tag);
+    char id[96], classes[512], style[2048], width[16];
+    copy(id,sizeof id,a.id);
+    copy(classes,sizeof classes,a.classes);
+    copy(style,sizeof style,a.style);
+    copy(width,sizeof width,a.width);
+    web_select(tag,id,classes,a.hidden ? "display:none" : style,width);
+    pending=marker(tag,false,a);
+    return ((uint64_t)depth<<32) | (!strcmp(tag,"body") || !strcmp(tag,"html") ? 12 : 10);
 }
 
 static inline bool space(char ch) { return (unsigned char)ch <= 32; }
 
 // Token kinds: EOF, word, space, block, heading, href, /a, /heading, paragraph.
-// Only a word or href exposes a byte range. Tags never supply guest pointers.
+// 9 image, 10 enter element, 11 restore parent, 12 enter html/body.
 uint64_t web_next(void) {
-    while (*cursor) {
+    if (pending) { uint64_t t=pending; pending=0; return t; }
+    if (pop) { pop=false; return ((uint64_t)--depth<<32) | 11; }
+    while (cursor && *cursor) {
+        if (collect && *cursor!='<') {
+            cursor=strchr(cursor,'<');
+            if (!cursor) return 0;
+        }
         char *s = cursor;
         if (space(*s)) {
             if (plain && *s=='\n') { cursor++; return 3; }
@@ -221,6 +369,7 @@ uint64_t web_next(void) {
             while (s<end && !space(*s) && *s!='/' && n<sizeof tag-1)
                 tag[n++]=tolower((unsigned char)*s++);
             tag[n]=0;
+            if (collect && (!strcmp(tag,"meta") || !strcmp(tag,"link"))) metadata(tag,attributes(s,end));
             if (!closing && (!strcmp(tag,"script") || !strcmp(tag,"style") || !strcmp(tag,"title") ||
                 !strcmp(tag,"svg") || !strcmp(tag,"template"))) {
                 char *content = cursor;
@@ -230,20 +379,20 @@ uint64_t web_next(void) {
                     cursor++;
                 }
                 if (!cursor) return 0;
-                if (!title && !strcmp(tag,"title") && cursor>content && cursor-content<512) {
+                if (collect && !strcmp(tag,"style")) web_stylesheet(content,cursor);
+                if (collect && !title && !strcmp(tag,"title") && cursor>content && cursor-content<512) {
                     int len = decode(content,cursor);
                     title = ((uint64_t)(content-body)<<32) | (unsigned)len;
                 }
                 continue;
             }
-            if (!strcmp(tag,"a")) return closing ? 6 : anchor(s,end);
-            if (n==2 && tag[0]=='h' && tag[1]>='1' && tag[1]<='6') return closing ? 7 : 4;
-            if (!strcmp(tag,"p") || !strcmp(tag,"section") || !strcmp(tag,"article")) return 8;
-            if (!strcmp(tag,"br") || !strcmp(tag,"div") || !strcmp(tag,"li") || !strcmp(tag,"tr") ||
-                !strcmp(tag,"hr") || !strcmp(tag,"pre") || !strcmp(tag,"header") || !strcmp(tag,"footer")) return 3;
-            if (!strcmp(tag,"td") || !strcmp(tag,"th")) return 2;
+            if (!collect) {
+                uint64_t t=element(tag,closing,attributes(s,end));
+                if (t) return t;
+            }
             continue;
         }
+        if (collect) { cursor++; continue; }
         unsigned cells=0;
         while (*cursor && !space(*cursor) && (plain || *cursor!='<' || cursor==s) && cells<60) {
             unsigned char c=*cursor;
@@ -268,4 +417,29 @@ uint64_t web_next(void) {
         return token(1,s,len,cells ? cells : 1);
     }
     return 0;
+}
+
+// Collect styles and metadata before the layout pass, without changing text offsets.
+static void prepare_page(void) {
+    depth=sheets=0;
+    pop=false;
+    pending=summary=poster=alternate=0;
+    web_css_reset();
+    if (bitmap) {
+        pending=9;
+        cursor=document_end;
+        return;
+    }
+    if (plain) return;
+    char *start=cursor;
+    collect=true;
+    web_next();
+    collect=false;
+    cursor=start;
+}
+
+uint64_t web_finish(void) {
+    bool stopped=cancelled();
+    page_wait(false);
+    return stopped;
 }

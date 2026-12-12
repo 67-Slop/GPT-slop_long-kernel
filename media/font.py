@@ -19,7 +19,7 @@ def main(dest: Path) -> None:
     cjk = face("Noto Sans CJK SC:lang=zh-cn", 32)
     lookup = [0] * 65536
     tiles = bytearray()
-    ranges = [(0x25A1, 0x25A2), (32, 127), (0x2000, 0x2070),
+    ranges = [(0x25A1, 0x25A2), (32, 127), (0x400, 0x500), (0x2000, 0x2070),
               (0x3000, 0x3040), (0x4E00, 0xA000), (0xFF01, 0xFF61)]
     tile = Image.new("L", (32, 32))
     draw = ImageDraw.Draw(tile)
@@ -27,8 +27,9 @@ def main(dest: Path) -> None:
         for code in range(start, end):
             lookup[code] = len(tiles) // 256
             tile.paste(0, (0, 0, 32, 32))
-            draw.text((0, 26 if code < 128 else 28), chr(code), 255,
-                      font=mono if code < 128 else cjk, anchor="ls")
+            cyrillic = 0x400 <= code < 0x500
+            draw.text((8 if cyrillic else 0, 26 if code < 128 or cyrillic else 28), chr(code), 255,
+                      font=mono if code < 128 or cyrillic else cjk, anchor="ls")
             pixels = tile.tobytes()
             for a, b, c, d in zip(*[iter(pixels)] * 4):
                 tiles.append((a >> 6) | ((b >> 6) << 2) | ((c >> 6) << 4) | (d & 192))

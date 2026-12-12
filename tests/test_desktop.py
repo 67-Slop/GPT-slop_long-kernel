@@ -245,6 +245,86 @@ class DesktopTest(unittest.TestCase):
         self.click(622, 12)
         self.assertIn("icmp_seq=", self.command("ping 10.0.2.2"))
 
+    def test_browser_styles_images_and_links(self):
+        from gzip import compress
+        from io import BytesIO
+        from PIL import Image
+
+        def swatch(fmt, color):
+            data = BytesIO()
+            Image.new("RGB", (4, 2), color).save(data, fmt)
+            return data.getvalue()
+
+        requests = []
+        pages = {
+            "/": ("text/html", b"""
+                <link rel="stylesheet" href="theme.css">
+                <style>#top { background: #abc } .caption { background: red }
+                       .skip {display:none} img {width:80px}</style>
+                <body><div class="skip"><img src="/hidden">Hidden</div>
+                <div class="caption" id="top"><span>News</span></div>
+                <div><a href="next"><img src="./tile.png"></a></div>
+                <img src="tile.png" style="width:40px">
+                <img src="other.jpg" width="8">
+                <div style="background-color:rgb(12,34,56)">Done</div></body>"""),
+            "/theme.css": ("text/css", b"body { background:#223344; text-align:center }"),
+            "/tile.png": ("image/png", swatch("PNG", "#37aced")),
+            "/other.jpg": ("image/jpeg", swatch("JPEG", "#666666")),
+            "/next": ("text/html", b"""<style>body {text-align:right} a {color:#012345;
+                    text-decoration:underline} </style><body><a href="/last">Link</a></body>"""),
+            "/last": ("text/html", b'<body style="background:#073"><a href="/tile.png">'
+                      b'<img src="/bad" alt="Open"></a></body>'),
+            "/bad": ("image/png", b"not a valid PNG"),
+        }
+
+        class Site(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path not in pages:
+                    self.send_error(404)
+                    return
+                kind, content = pages[self.path]
+                self.send_response(200)
+                if kind.startswith("text/"):
+                    content = compress(content)
+                    self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+
+        site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        self.command("desktop")
+        self.wait_pixel(13, 12, "d2b5fc")
+        self.click(117, 12)
+        self.click(123, 197)
+        self.wait_pixel(10, 42)
+        self.vm.stdin.write(f"http://10.0.2.2:{site.server_port}/\r".encode())
+        self.wait_pixel(30, 115, "223344")
+        self.wait_pixel(251, 114, "aabbcc")
+        self.wait_pixel(227, 133, "37aced")
+        self.wait_pixel(227, 172, "37aced")
+        self.wait_pixel(227, 190, "223344")
+        self.wait_pixel(247, 190, "37aced")
+        self.wait_pixel(227, 228, "666666")
+        self.wait_pixel(251, 285, "0c2238")
+        self.assertEqual(requests, ["/", "/theme.css", "/tile.png", "/other.jpg"])
+        self.click(259, 158)
+        self.wait_pixel(490, 130, "012345")
+        self.click(490, 122)
+        self.wait_pixel(30, 115, "007733")
+        self.assertEqual(requests[-3:], ["/next", "/last", "/bad"])
+        self.wait_pixel(31, 130, "4c84af")
+        self.click(31, 122)
+        self.wait_pixel(28, 115, "37aced")
+        self.assertEqual(requests.count("/tile.png"), 2)
+
     def test_window_network_and_video(self):
         self.command("desktop")
         self.wait_pixel(13, 12, "d2b5fc")

@@ -8,7 +8,7 @@ pico := $(toolroot)/lib/picolibc/riscv64-unknown-elf
 cross := $(toolroot)/bin/riscv64-unknown-elf-
 CC := $(cross)gcc
 CFLAGS := -O3 -march=rv64gc -mabi=lp64d -mcmodel=medany -ffunction-sections -fdata-sections -std=gnu11 -Wall -Wextra
-CPPFLAGS := -isystem $(pico)/include -Imedia -I$(src) -I$(ip)/include -I$(ff) -I$(tls)/include -DMBEDTLS_USER_CONFIG_FILE='"tls_config.h"'
+CPPFLAGS := -isystem $(pico)/include -Imedia -I$(base)/include -I$(src) -I$(ip)/include -I$(ff) -I$(tls)/include -DMBEDTLS_USER_CONFIG_FILE='"tls_config.h"'
 lwip := $(wildcard $(ip)/core/*.c $(ip)/core/ipv4/*.c) $(ip)/netif/ethernet.c
 objects := $(patsubst %.c,$(base)/%.o,$(notdir $(lwip) $(wildcard media/*.c)))
 vpath %.c media $(ip)/core $(ip)/core/ipv4 $(ip)/netif

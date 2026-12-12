@@ -1,4 +1,4 @@
-#include "media.h"
+#include "web.h"
 
 static _Alignas(64) uint32_t workspace[1024];
 static uint32_t canvas[WIDTH * HEIGHT];
@@ -28,6 +28,8 @@ static uint32_t tint(uint32_t a, uint32_t b, unsigned t) {
 // Draw the visible tail for editable fields. Byte limits are enforced by the caller.
 uint64_t desk_text(uint64_t left, uint64_t top, uint64_t address, uint64_t len,
                    uint64_t color, uint64_t width, uint64_t lines, uint64_t caret) {
+    bool bold = color & 0x1000000;
+    color &= 0xffffff;
     const uint8_t *bytes = (const uint8_t *)address;
     if (len > 512 || width < 8 || left >= WIDTH / UI_SCALE || top >= HEIGHT / UI_SCALE || !lines) return 0;
     unsigned x = 0, y = 0, count = 0;
@@ -55,9 +57,12 @@ uint64_t desk_text(uint64_t left, uint64_t top, uint64_t address, uint64_t len,
         const uint8_t *tile = font.tile[font.index[cells[i].code]];
         for (unsigned j = 0; j < GLYPH_SIZE; j++) {
             uint32_t *row = canvas + (py+j) * WIDTH + px;
+            unsigned previous = 0;
             for (unsigned k = 0; k < cells[i].w * UI_SCALE; k++) {
                 unsigned a = (tile[j*GLYPH_STRIDE + k/4] >> (2 * (k%4))) & 3;
-                if (a) row[k] = tint(row[k], color, a);
+                unsigned opacity = bold && previous > a ? previous : a;
+                if (opacity) row[k] = tint(row[k], color, opacity);
+                previous = a;
             }
         }
     }
@@ -151,4 +156,22 @@ uint64_t desk_flip(uint64_t x, uint64_t y) {
     desk_sprite(4,x,y,1);
     desktop_flush(canvas);
     return 0;
+}
+
+// Each call draws the intersection with one logical line of the page.
+void desk_bitmap(const uint8_t *rgba, unsigned width, unsigned height, unsigned x, unsigned y,
+                 unsigned w, unsigned h, unsigned row) {
+    unsigned rows = h-row < 19 ? h-row : 19;
+    if (x+w > WIDTH/UI_SCALE || y+rows > HEIGHT/UI_SCALE) return;
+    for (unsigned j=0; j<rows*UI_SCALE; j++) {
+        unsigned sy = (row*UI_SCALE+j)*height/(h*UI_SCALE);
+        uint32_t *out = canvas + (y*UI_SCALE+j)*WIDTH + x*UI_SCALE;
+        for (unsigned i=0; i<w*UI_SCALE; i++) {
+            const uint8_t *p = rgba + 4*(sy*width + i*width/(w*UI_SCALE));
+            unsigned a = p[3], b = 255-a, bg = out[i];
+            out[i] = (((p[0]*a+((bg>>16)&255)*b)/255)<<16) |
+                     (((p[1]*a+((bg>>8)&255)*b)/255)<<8) |
+                     ((p[2]*a+(bg&255)*b)/255);
+        }
+    }
 }

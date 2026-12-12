@@ -267,13 +267,20 @@ static int response(struct reader *r, uint8_t *dest, size_t limit, char *next, p
         if (!strcasecmp(header, "Content-Length")) left = strtoul(value,NULL,10);
         if (!strcasecmp(header, "Transfer-Encoding") && !strcasecmp(value,"chunked")) chunked = true;
         if (!redirect && !strcasecmp(header, "Content-Encoding") && strcasecmp(value, "identity")) {
-            if (page) page->error = PAGE_FORMAT;
-            return -4;
+            if (page && !strcasecmp(value,"gzip")) page->gzip = true;
+            else {
+                if (page) page->error = PAGE_FORMAT;
+                return -4;
+            }
         }
         if (page && !redirect && !strcasecmp(header, "Content-Type")) {
             value[strcspn(value, "; \t")] = 0;
             page->plain = !strcasecmp(value, "text/plain");
-            if (!page->plain && strcasecmp(value, "text/html") && strcasecmp(value, "application/xhtml+xml")) {
+            page->picture = !strcasecmp(value,"image/png") || !strcasecmp(value,"image/jpeg");
+            bool allowed = page->kind == IMAGE ? page->picture :
+                           page->kind == STYLESHEET ? !strcasecmp(value,"text/css") :
+                           page->picture || page->plain || !strcasecmp(value,"text/html") || !strcasecmp(value,"application/xhtml+xml");
+            if (!allowed) {
                 page->error = PAGE_FORMAT;
                 return -4;
             }
@@ -335,7 +342,8 @@ static int request_url(const char *url, uint8_t *dest, size_t limit, const char 
         "GET %s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: Mozilla/5.0\r\n%s%s%s"
         "Accept: %s\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
         path, (int)(path-authority), authority, referer ? "Referer: " : "", referer ? referer : "",
-        referer ? "\r\n" : "", page ? "text/html, text/plain, application/xhtml+xml" : "*/*");
+        referer ? "\r\n" : "", !page ? "*/*" : page->kind == IMAGE ? "image/png, image/jpeg" :
+        page->kind == STYLESHEET ? "text/css" : "text/html, text/plain, application/xhtml+xml, image/png, image/jpeg");
     if (len <= 0 || (size_t)len >= sizeof request) return -1;
 
     struct stream s = {0};
@@ -388,6 +396,11 @@ int download(const char *url, uint8_t *dest, size_t limit, const char *referer, 
     return -10;
 }
 
-int page_request(const char *url, uint8_t *body, char *next, struct page_response *page) {
-    return request_url(url, body, PAGE_CAP, NULL, next, NULL, page);
+int page_request(const char *url, uint8_t *body, size_t limit, char *next, struct page_response *page) {
+    int n = request_url(url, body, limit, NULL, next, NULL, page);
+    if (n > 0 && page->gzip) {
+        n = web_inflate(body, n, limit);
+        if (n < 0) page->error = n == -6 ? PAGE_SIZE : PAGE_FORMAT;
+    }
+    return n;
 }

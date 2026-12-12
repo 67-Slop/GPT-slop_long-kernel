@@ -4,11 +4,14 @@
 
 ## 构建与运行
 
-需要 GNU Make、Python 3.10 或更新版本、Rust 和同级 `GPT-slop_long` 仓库中的 `long_bin`。编译器需要支持 `--rv64gc` 和平台接口。
+需要 GNU Make、Python 3.10 或更新版本、Rust 和同级 [GPT-slop_long](https://github.com/67-Slop/GPT-slop_long) 仓库中的 `long_bin`。编译器需要支持 `--rv64gc` 和平台接口。
 
-在 Ubuntu 上安装依赖后，在项目目录启动窗口。
+在 Ubuntu 上安装 Git 和 Rust（通过 rustup 管理）后，将两个仓库克隆到同一目录。
 
 ```sh
+git clone https://github.com/67-Slop/GPT-slop_long.git
+git clone https://github.com/67-Slop/GPT-slop_long-kernel.git
+cd GPT-slop_long-kernel
 sudo apt install build-essential pkg-config libglib2.0-dev qemu-system-riscv qemu-system-gui curl ca-certificates python3-pil fontconfig fonts-dejavu-core fonts-noto-cjk
 rustup target add riscv64imac-unknown-none-elf riscv64gc-unknown-none-elf
 make window
@@ -156,7 +159,7 @@ nontty>
 | `make check` | 检查外层和内层龙语源码 |
 | `make clean` | 清理内核构建产物，保留 `longfs.img`、交叉工具链、下载缓存和已编译的第三方库 |
 
-默认优先使用同级 `GPT-slop_long` 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
+默认优先使用同级 [GPT-slop_long](https://github.com/67-Slop/GPT-slop_long) 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
 
 ### 播放验证
 

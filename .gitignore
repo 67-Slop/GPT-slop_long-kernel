@@ -1,4 +1,10 @@
 /build/
 /longfs.img
+/*.elf
+.long-bin-*/
 
 __pycache__/
+
+.env
+.env.*
+!.env.example

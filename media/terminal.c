@@ -1,11 +1,11 @@
 #include "media.h"
 #include <string.h>
 
-#define CELL 8
-#define LINE 18
-#define MARGIN_X 8
-#define MARGIN_Y 9
-#define COLUMNS_PX (desktop ? 480 : WIDTH - 2 * MARGIN_X)
+#define CELL (8 * UI_SCALE)
+#define LINE (18 * UI_SCALE)
+#define MARGIN_X (8 * UI_SCALE)
+#define MARGIN_Y (9 * UI_SCALE)
+#define COLUMNS_PX (desktop ? 480 * UI_SCALE : WIDTH - 2 * MARGIN_X)
 #define ROWS_PX (HEIGHT - 2 * MARGIN_Y)
 #define BG 0x101419
 static _Alignas(4096) struct {
@@ -69,16 +69,16 @@ static void glyph(unsigned code) {
     if (x + width > COLUMNS_PX) newline();
     if (x == 0) ink = code == '[' || code == 'n' ? label : text;
     const uint8_t *tile = font.tile[code < 65536 ? font.index[code] : 0];
-    uint32_t *row = pixels + (MARGIN_Y + y + 1) * WIDTH + MARGIN_X + x;
-    for (unsigned j = 0; j < 16; j++, row += WIDTH) {
+    uint32_t *row = pixels + (MARGIN_Y + y + UI_SCALE) * WIDTH + MARGIN_X + x;
+    for (unsigned j = 0; j < GLYPH_SIZE; j++, row += WIDTH) {
         for (unsigned i = 0; i < width; i++)
-            row[i] = ink[(tile[j * 4 + i / 4] >> (2 * (i % 4))) & 3];
+            row[i] = ink[(tile[j * GLYPH_STRIDE + i / 4] >> (2 * (i % 4))) & 3];
     }
     x += width;
     if (code == ']' || code == '>') ink = text;
 }
 
-// Row 17 is reserved for the cursor, so CR and BS never destroy glyphs.
+// Keep the cursor below the glyph so CR and BS never damage it.
 static void cursor(uint32_t color) {
     if (x >= COLUMNS_PX) return;
     uint32_t *line = pixels + (MARGIN_Y + y + LINE - 1) * WIDTH + MARGIN_X + x;
@@ -135,10 +135,10 @@ void desktop_flush(const uint32_t *canvas) {
 }
 
 void desktop_shell(uint32_t *canvas, unsigned left, unsigned top) {
-    if (left + 480 > WIDTH || top + 11 * LINE > HEIGHT) return;
+    if (left + 480 * UI_SCALE > WIDTH || top + 11 * LINE > HEIGHT) return;
     unsigned first = y > 10 * LINE ? y - 10 * LINE : 0;
     if (first < first_shell_row) first = first_shell_row;
     for (unsigned i = 0; i < 11 * LINE && first + i < y + LINE; i++)
         memcpy(canvas + (top + i) * WIDTH + left,
-               history + (MARGIN_Y + first + i) * WIDTH + MARGIN_X, 480 * sizeof *canvas);
+               history + (MARGIN_Y + first + i) * WIDTH + MARGIN_X, 480 * UI_SCALE * sizeof *canvas);
 }

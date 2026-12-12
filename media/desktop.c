@@ -7,7 +7,11 @@ uint64_t desk_workspace(void) { return (uintptr_t)workspace; }
 uint64_t desk_wait(void) { wait_us(4000); return 0; }
 
 uint64_t desk_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color) {
-    if (x >= WIDTH || y >= HEIGHT) return 0;
+    if (x >= WIDTH / UI_SCALE || y >= HEIGHT / UI_SCALE) return 0;
+    x *= UI_SCALE;
+    y *= UI_SCALE;
+    w *= UI_SCALE;
+    h *= UI_SCALE;
     if (w > WIDTH - x) w = WIDTH - x;
     if (h > HEIGHT - y) h = HEIGHT - y;
     for (unsigned j = y; j < y + h; j++)
@@ -25,7 +29,7 @@ static uint32_t tint(uint32_t a, uint32_t b, unsigned t) {
 uint64_t desk_text(uint64_t left, uint64_t top, uint64_t address, uint64_t len,
                    uint64_t color, uint64_t width, uint64_t lines, uint64_t caret) {
     const uint8_t *bytes = (const uint8_t *)address;
-    if (len > 512 || width < 16 || left >= WIDTH || top >= HEIGHT || !lines) return 0;
+    if (len > 512 || width < 16 || left >= WIDTH / UI_SCALE || top >= HEIGHT / UI_SCALE || !lines) return 0;
     unsigned x = 0, y = 0, count = 0;
     struct { uint16_t code, x, y, w; } cells[512];
     for (unsigned i = 0; i < len;) {
@@ -45,13 +49,14 @@ uint64_t desk_text(uint64_t left, uint64_t top, uint64_t address, uint64_t len,
     unsigned skip = y >= lines ? y + 1 - lines : 0;
     for (unsigned i = 0; i < count; i++) {
         if (cells[i].y < skip) continue;
-        unsigned px = left + cells[i].x, py = top + 18 * (cells[i].y - skip);
-        if (px + cells[i].w > WIDTH || py + 16 > HEIGHT) continue;
+        unsigned px = (left + cells[i].x) * UI_SCALE;
+        unsigned py = (top + 18 * (cells[i].y - skip)) * UI_SCALE;
+        if (px + cells[i].w * UI_SCALE > WIDTH || py + GLYPH_SIZE > HEIGHT) continue;
         const uint8_t *tile = font.tile[font.index[cells[i].code]];
-        for (unsigned j = 0; j < 16; j++) {
+        for (unsigned j = 0; j < GLYPH_SIZE; j++) {
             uint32_t *row = canvas + (py+j) * WIDTH + px;
-            for (unsigned k = 0; k < cells[i].w; k++) {
-                unsigned a = (tile[j*4 + k/4] >> (2 * (k%4))) & 3;
+            for (unsigned k = 0; k < cells[i].w * UI_SCALE; k++) {
+                unsigned a = (tile[j*GLYPH_STRIDE + k/4] >> (2 * (k%4))) & 3;
                 if (a) row[k] = tint(row[k], color, a);
             }
         }
@@ -67,7 +72,7 @@ uint64_t desk_number(uint64_t x, uint64_t y, uint64_t n, uint64_t digits, uint64
 }
 
 uint64_t desk_shell(uint64_t left, uint64_t top) {
-    desktop_shell(canvas,left,top);
+    desktop_shell(canvas, left * UI_SCALE, top * UI_SCALE);
     return 0;
 }
 

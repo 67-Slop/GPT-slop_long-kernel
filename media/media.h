@@ -33,15 +33,19 @@ int sound_progress(void);
 bool sound_push(const int16_t *samples);
 void keyboard_open(void);
 
-#define WIDTH 640
-#define HEIGHT 360
+// Desktop geometry and tablet hit testing use 640x360 logical units.
+#define UI_SCALE 2
+#define WIDTH (640 * UI_SCALE)
+#define HEIGHT (360 * UI_SCALE)
+#define GLYPH_SIZE (16 * UI_SCALE)
+#define GLYPH_STRIDE (GLYPH_SIZE / 4)
 uint64_t terminal_put(uint64_t byte);
 uint32_t *terminal_suspend(void);
 void terminal_resume(void);
 
 extern const struct {
     uint16_t index[65536];
-    uint8_t tile[][64];
+    uint8_t tile[][GLYPH_SIZE * GLYPH_STRIDE];
 } font;
 void desktop_flush(const uint32_t *canvas);
 void desktop_shell(uint32_t *canvas, unsigned left, unsigned top);

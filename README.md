@@ -20,7 +20,7 @@ make window
 
 ### 使用命令行
 
-`make window` 默认打开 `ramfb`。等到 `nontty>` 出现，输入 `help` 并按回车。英文命令可以直接在这里输入。粘贴中文或网址时，切到 `serial0`，点击终端后按 `Ctrl+Shift+V`。两个标签页共用当前输入行。
+`make window` 默认打开 1280×720 的 `ramfb`。等到 `nontty>` 出现，输入 `help` 并按回车。英文命令可以直接在这里输入。粘贴中文或网址时，切到 `serial0`，点击终端后按 `Ctrl+Shift+V`。两个标签页共用当前输入行。
 
 外层 `nontty>` 和内层 `ttyS1>` 都支持用 `Backspace` 删除行尾字符。中文一次删除一个字。每行最多 2048 字节，超长的行不会执行。
 

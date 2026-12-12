@@ -91,11 +91,13 @@ class DesktopTest(unittest.TestCase):
         time.sleep(.06)
 
     def wait_pixel(self, x, y, color="82caff"):
-        offset = (y * 640 + x) * 3
+        offset = (y * 2 * 1280 + x * 2) * 3
         deadline = time.monotonic() + 4
         while True:
             self.request("screendump", filename="frame.ppm")
-            rgb = (self.root / "frame.ppm").read_bytes().split(b"\n", 3)[3]
+            frame = (self.root / "frame.ppm").read_bytes()
+            self.assertTrue(frame.startswith(b"P6\n1280 720\n255\n"))
+            rgb = frame.split(b"\n", 3)[3]
             if rgb[offset:offset + 3].hex() == color:
                 return
             self.assertLess(time.monotonic(), deadline, (x, y, rgb[offset:offset + 3].hex()))

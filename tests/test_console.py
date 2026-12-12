@@ -37,10 +37,10 @@ class ConsoleTest(unittest.TestCase):
                 def capture(name):
                     image = Path(tmp) / name
                     monitor(f"screendump {name}")
-                    wait_for(lambda: image.exists() and image.stat().st_size >= 640 * 360 * 3)
+                    wait_for(lambda: image.exists() and image.stat().st_size >= 1280 * 720 * 3)
                     data = image.read_bytes()
-                    self.assertTrue(data.startswith(b"P6\n640 360\n255\n"))
-                    return data[-640 * 360 * 3:]
+                    self.assertTrue(data.startswith(b"P6\n1280 720\n255\n"))
+                    return data[-1280 * 720 * 3:]
 
                 try:
                     prompt = b"nontty> "
@@ -50,11 +50,11 @@ class ConsoleTest(unittest.TestCase):
                         monitor(f"sendkey {key} 10")
                         time.sleep(.04)
                     wait_for(lambda: serial.read_bytes().count(prompt) == 2)
-                    self.assertIn(b"nontty + ramfb 640x360", serial.read_bytes())
+                    self.assertIn(b"nontty + ramfb 1280x720", serial.read_bytes())
                     current = capture("status.ppm")
                     self.assertNotEqual(current, initial)
                     # The boot transcript stays above the new output.
-                    top = 640 * 3 * 96
+                    top = 1280 * 3 * 192
                     self.assertEqual(initial[:top], current[:top])
                     self.assertGreater(len(set(initial[:top])), 3)
                 finally:

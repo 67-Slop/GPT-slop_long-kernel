@@ -94,7 +94,7 @@ class VideoTest(unittest.TestCase):
                         shot = path/"frame.ppm"
                         invoke("screendump", filename=str(shot))
                         data = shot.read_bytes()
-                        self.assertTrue(data.startswith(b"P6\n640 360\n255\n"),data[:32])
+                        self.assertTrue(data.startswith(b"P6\n1280 720\n255\n"),data[:32])
                         if len(set(data[16::73])) > 24:
                             frames.add(hash(data))
                         sample = time.monotonic()+1

@@ -1,4 +1,4 @@
-// DMA page 0, [1792,3840): editable line until Enter, then the submitted argument.
+// The caller owns a 2048-byte editable line until Enter, then the submitted argument.
 // The scheduler does not poll the UART while a command still owns this scratch space.
 口径 「核对定稿是否符合受理口径」(行首: 自然数, 行长: 自然数, 口令: 文本, 接受参数: 判定, 编号: 自然数) -> 自然数 {
     口令 已按「核对正文的字节总数」原口径提请承接，本次调用实际带回来的东西统一记作 前缀;

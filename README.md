@@ -39,11 +39,21 @@ make window
 
 - **Files** 列出 `longfs.img` 中的文件。单击文件名打开记事本。单击 `Delete` 并确认后，文件会从磁盘删除。
 - **Notes** 输入文件名后按回车，再输入单行正文。用 `Tab` 或单击切换输入框，按退格键删除末尾字符。单击 `Save` 或在正文中按回车写入磁盘。可在 `serial0` 用 `Ctrl+Shift+V` 粘贴中文，结果显示在 `ramfb`。
-- **Terminal** 使用同一个 `nontty>` 命令行。可执行 `ping 10.0.2.2`、`nslookup www.bilibili.com`、`play BV17x411w7KC` 等命令。播放时画面切到全屏，按 `q` 停止并返回桌面。进入内层内核后用 `exit` 返回。
+- **Terminal** 支持文件、系统和内层内核命令。输入 `help` 查看列表。
+
+从顶部的 `Window` 菜单使用网络和播放工具。
+
+| 菜单项 | 操作 |
+| --- | --- |
+| `Ping Gateway` | 向 `10.0.2.2` 发一次请求，查看往返时间 |
+| `DNS Lookup...` | 输入域名，按回车或单击 `Look Up`，窗口显示前四个 IPv4 地址 |
+| `Play Video...` | 输入 BV 号或含 BV 号的 B 站链接，按回车或单击 `Play`。按 `q` 取消下载或停止播放 |
+
+可在 `serial0` 用 `Ctrl+Shift+V` 粘贴域名或链接。全屏终端仍可使用 `ping`、`nslookup` 和 `play`。
 
 按 `Esc` 或单击右上角的离开图标回到全屏终端。若菜单或确认框已打开，`Esc` 会先关闭它。记事本关闭后保留当前草稿，退出桌面前会提示确认是否放弃未保存的修改。
 
-[桌面输入与窗口管理](desktop.long)、[窗口绘制](windows.long)和[文件与记事本](notes.long)使用龙语编写。[图形模块](media/desktop.c)提供像素、字形、图标绘制。
+[桌面输入与窗口管理](desktop.long)、[窗口绘制](windows.long)、[网络与播放工具](actions.long)和[文件与记事本](notes.long)使用龙语编写。[图形模块](media/desktop.c)提供像素、字形、图标绘制。
 
 ### 保存并读回文件
 
@@ -67,7 +77,7 @@ cat hello.txt
 
 ### 播放 B 站视频
 
-在 `make window` 的外层输入 `play BV17x411w7KC` 并按回车。终端会在同一行刷新接收百分比和数据量。下载完成后，`ramfb` 自动显示视频。按 `q` 取消下载或停止播放。播放结束后恢复命令记录和提示符。
+在 `make window` 的全屏终端输入 `play BV17x411w7KC` 并按回车。终端会在同一行刷新接收百分比和数据量。下载完成后，`ramfb` 自动显示视频。按 `q` 取消下载或停止播放。播放结束后恢复命令记录和提示符。
 
 退出播放后，终端会显示实际交付帧数和帧间隔偏差。偏差按相邻两帧写入显存的时间差与视频时间戳间隔的差值取绝对值，单位为微秒（us）。QEMU 窗口刷新还会影响实际观感。
 
@@ -135,7 +145,7 @@ LONG_TEST_DNS=1 LONG_TEST_VIDEO=BV17x411w7KC python3 -m unittest discover -s tes
 
 这条回执验证客机到虚拟网关的以太帧收发。未找到兼容设备或网关一秒内未应答时，内核打印结果后进入 TTY。
 
-在外层提示符输入以下命令，向虚拟网关发送一次 ICMP Echo Request：
+在全屏终端运行以下命令，向虚拟网关发送一次 ICMP Echo Request。
 
 ```text
 nontty> ping 10.0.2.2
@@ -149,7 +159,7 @@ nontty> ping 10.0.2.2
 
 ### 查询域名
 
-在外层 `nontty>` 输入 `nslookup` 和域名，`make window` 和 `make run` 都支持。
+在全屏终端输入 `nslookup` 和域名，`make window` 和 `make run` 都支持。
 
 ```text
 nontty> nslookup www.bilibili.com

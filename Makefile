@@ -18,7 +18,7 @@ compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compil
 .PHONY: build run tty-window window check
 build: $(ELF)
 
-build/kernel.long: $(CORE) console.long screen.long play.long desktop.long windows.long notes.long boot.long Makefile
+build/kernel.long: $(CORE) console.long screen.long play.long actions.long desktop.long windows.long notes.long boot.long Makefile
 	@mkdir -p "$(@D)"
 	cat $(filter %.long,$^) > "$@"
 

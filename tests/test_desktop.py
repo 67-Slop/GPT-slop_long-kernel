@@ -28,7 +28,8 @@ class DesktopTest(unittest.TestCase):
             "-nodefaults", "-display", "none", "-monitor", "none", "-serial", "stdio",
             "-qmp", "unix:monitor,server=on,wait=off", "-global", "virtio-mmio.force-legacy=false",
             "-drive", "file=disk.img,format=raw,if=none,id=d", "-device", "virtio-blk-device,drive=d",
-            "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
+            "-netdev", "user,id=n,dns=10.0.2.3", "-device", "virtio-net-device,netdev=n",
+            "-device", "virtio-rng-device", "-device", "ramfb", "-device", "virtio-keyboard-device", "-device", "virtio-tablet-device",
             "-kernel", str(ELF),
         ], cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.addCleanup(self.stop)
@@ -147,6 +148,58 @@ class DesktopTest(unittest.TestCase):
         self.click(622, 11)
         self.assertIn("查无此件", self.command("cat note.txt"))
         self.assertEqual(bytes(16384), self.disk.read_bytes())
+
+    def window_action(self, y):
+        self.click(117, 12)
+        self.wait_pixel(100, 103, "57566b")
+        self.click(127, y)
+        self.wait_pixel(112, 90, "d3b6ff")
+
+    def test_window_network_and_video(self):
+        self.command("desktop")
+        self.wait_pixel(13, 12, "d2b5fc")
+        self.click(590, 130)
+        self.wait_pixel(32, 76)
+        help_text = self.command("help")
+        for word in ("status", "reboot", "shutdown", "ls", "vm"):
+            self.assertIn(word, help_text)
+        for cmd in ("ping 10.0.2.2", "nslookup bad..name", "play invalid"):
+            self.assertNotIn(cmd.split()[0], help_text)
+            self.assertIn("[Window]", self.command(cmd))
+        self.window_action(120)
+        self.assertIn("icmp_seq=1 ", self.command())
+        self.click(350, 252)
+        self.window_action(144)
+        self.vm.stdin.write(b"bad..namx\be\r")
+        self.assertIn("请提供有效域名", self.command())
+        if os.environ.get("LONG_TEST_DNS") == "1":
+            self.vm.stdin.write(b"\b" * len("bad..name") + b"www.bilibili.com\r")
+            self.assertIn("[DNS] A ", self.command())
+        self.request("send-key", keys=[{"type": "qcode", "data": "esc"}])
+        self.wait_pixel(112, 90, "252531")
+        self.window_action(168)
+        self.vm.stdin.write(b"invalid")
+        time.sleep(.12)
+        self.click(460, 252)
+        self.assertIn("请提供 BV", self.command())
+        self.click(350, 252)
+        self.click(622, 12)
+        full_help = self.command("help")
+        for cmd in ("ping", "nslookup", "play"):
+            self.assertIn(cmd, full_help)
+
+    def test_window_preserves_partial_shell_line(self):
+        self.command("desktop")
+        self.wait_pixel(13, 12, "d2b5fc")
+        self.click(590, 130)
+        self.vm.stdin.write(b"write draft.txt he")
+        time.sleep(.15)
+        self.window_action(144)
+        self.vm.stdin.write(b"bad..name\r")
+        time.sleep(.15)
+        self.click(350, 252)
+        self.command("llo")
+        self.assertIn("hello\r\n", self.command("cat draft.txt"))
 
     def test_menu_overwrite_and_discard(self):
         self.command("write hello.txt first")

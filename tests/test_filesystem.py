@@ -11,7 +11,7 @@ import unittest
 
 
 ELF = Path(__file__).resolve().parents[1] / "build/boot.elf"
-PROMPT = b"ttyS0> "
+PROMPT = b"nontty> "
 
 
 @unittest.skipUnless(ELF.is_file() and shutil.which("qemu-system-riscv64"), "requires a built RV64 kernel and QEMU")

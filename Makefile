@@ -6,9 +6,9 @@ ELF := build/boot.elf
 CORE := uart.long virtio.long net.long block.long fs.long ipv4.long icmp.long udp.long dns.long command.long vm.long
 MEDIA := build/media
 AUDIO ?= $(if $(wildcard $(XDG_RUNTIME_DIR)/pipewire-0),pipewire,pa)
-MEDIA_FLAGS := -device ramfb -device virtio-rng-device -device virtio-keyboard-device \
+MEDIA_FLAGS := -device ramfb -device virtio-rng-device -device virtio-keyboard-device -device virtio-tablet-device \
     -audiodev $(AUDIO),id=longsound -device virtio-sound-device,streams=1,audiodev=longsound
-GTK_FLAGS := -name "GPT-slop_long" -nodefaults -display gtk,show-tabs=on -monitor none -serial vc
+GTK_FLAGS := -name "Test" -nodefaults -display gtk,show-tabs=on -monitor none -serial vc
 VIRT_FLAGS := -machine virt -smp 1 -m 512M -bios default
 DISK_FLAGS := -drive if=none,id=longdisk,format=raw,file=longfs.img -device virtio-blk-device,drive=longdisk
 NET_FLAGS := -global virtio-mmio.force-legacy=false -netdev user,id=longnet,net=10.0.2.0/24,host=10.0.2.2,dns=10.0.2.3 -device virtio-net-device,netdev=longnet
@@ -18,7 +18,7 @@ compiler_src := $(if $(compiler),$(wildcard $(dir $(realpath $(compiler)))compil
 .PHONY: build run tty-window window check
 build: $(ELF)
 
-build/kernel.long: $(CORE) console.long screen.long play.long boot.long Makefile
+build/kernel.long: $(CORE) console.long screen.long play.long desktop.long windows.long notes.long boot.long Makefile
 	@mkdir -p "$(@D)"
 	cat $(filter %.long,$^) > "$@"
 

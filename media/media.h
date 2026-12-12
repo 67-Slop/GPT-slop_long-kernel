@@ -38,3 +38,10 @@ void keyboard_open(void);
 uint64_t terminal_put(uint64_t byte);
 uint32_t *terminal_suspend(void);
 void terminal_resume(void);
+
+extern const struct {
+    uint16_t index[65536];
+    uint8_t tile[][64];
+} font;
+void desktop_flush(const uint32_t *canvas);
+void desktop_shell(uint32_t *canvas, unsigned left, unsigned top);

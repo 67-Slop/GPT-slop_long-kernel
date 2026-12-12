@@ -10,7 +10,7 @@ import unittest
 
 
 ELF = Path(__file__).resolve().parents[1] / "build/boot.elf"
-PROMPT = b"ttyS0> "
+PROMPT = b"nontty> "
 REPLY = "本核已逐字退还原件。".encode()
 
 
@@ -44,12 +44,14 @@ class SchedulerTests(unittest.TestCase):
                 self.assertIn("[网卡] 10.0.2.2 已交回 ARP 应答".encode(), startup)
                 qemu.stdin.write(b"help\r\n")
                 menu = through(PROMPT)
-                for word in (b"status", b"reboot", b"shutdown", b"vm", b"play", b"nslookup", b"write"):
+                for word in (b"desktop", b"status", b"reboot", b"shutdown", b"vm", b"play", b"nslookup", b"write"):
                     self.assertIn(word, menu)
+                qemu.stdin.write(b"desktop\n")
+                self.assertIn(b"make window", through(PROMPT))
                 qemu.stdin.write(b"status\n")
                 status = through(PROMPT)
                 self.assertIn(b"virtio-net", status)
-                self.assertIn("[终端] ttyS0\r\n".encode(), status)
+                self.assertIn("[终端] nontty\r\n".encode(), status)
                 self.assertIn("[文件] 未挂载".encode(), status)
                 qemu.stdin.write(b"write hello.txt test\n")
                 self.assertIn("[文件] 未挂载".encode(), through(PROMPT))

@@ -28,7 +28,7 @@ class VideoTest(unittest.TestCase):
                 "-bios", "default", "-display", "none", "-monitor", "none",
                 "-nodefaults", "-serial", "stdio", "-global", "virtio-mmio.force-legacy=false",
                 "-netdev", "user,id=n,dns=10.0.2.3", "-device", "virtio-net-device,netdev=n",
-                "-device", "virtio-rng-device", "-device", "ramfb", "-device", "virtio-keyboard-device",
+                "-device", "virtio-rng-device", "-device", "virtio-tablet-device", "-device", "ramfb", "-device", "virtio-keyboard-device",
                 "-device", "virtio-sound-device,streams=1,audiodev=s",
                 "-audiodev", f"wav,id=s,path={path}/sound.wav,out.frequency=48000",
                 "-qmp", f"unix:{path}/qmp,server=on,wait=off", "-kernel", str(ELF),
@@ -62,9 +62,9 @@ class VideoTest(unittest.TestCase):
                 serial.extend(data)
 
         start = time.monotonic()
-        while b"ttyS0> " not in serial and time.monotonic()-start < 10:
+        while b"nontty> " not in serial and time.monotonic()-start < 10:
             read(0.2)
-        self.assertIn(b"ttyS0> ", serial)
+        self.assertIn(b"nontty> ", serial)
         serial.clear()
         vm.stdin.write(f"play {VIDEO}\r\n".encode())
         with socket.socket(socket.AF_UNIX) as sock:
@@ -85,7 +85,7 @@ class VideoTest(unittest.TestCase):
                 playing = False
                 while time.monotonic()-start < int(os.environ.get("LONG_VIDEO_TIMEOUT", "360")):
                     read(.25)
-                    if b"ttyS0> " in serial:
+                    if b"nontty> " in serial:
                         break
                     if "按 q 停止。".encode() in serial and time.monotonic() >= sample:
                         if not playing:
@@ -100,7 +100,7 @@ class VideoTest(unittest.TestCase):
                         sample = time.monotonic()+1
                 result = serial.decode(errors="replace")
                 print(result, f"Distinct detailed frames: {len(frames)}", flush=True)
-                self.assertIn("ttyS0> ", result)
+                self.assertIn("nontty> ", result)
                 self.assertNotIn("[后台]",result)
                 self.assertIn("\r[接收] [------------------------]   0%", result)
                 self.assertIn("\r[接收] [########################] 100%", result)
@@ -120,7 +120,7 @@ class VideoTest(unittest.TestCase):
                 serial.clear()
                 # UART reads can complete a byte at a time. Wait for the whole reply.
                 deadline = time.monotonic() + 6
-                while b"ttyS0> " not in serial and time.monotonic() < deadline:
+                while b"nontty> " not in serial and time.monotonic() < deadline:
                     read(.2)
-                self.assertIn(b"ttyS0> ", serial)
+                self.assertIn(b"nontty> ", serial)
                 self.assertIn(b"icmp_seq=", serial)

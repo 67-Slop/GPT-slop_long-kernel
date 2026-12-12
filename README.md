@@ -20,21 +20,34 @@ make window
 
 ### 使用命令行
 
-`make window` 默认打开 `ramfb`。等到 `ttyS0>` 出现，输入 `help` 并按回车。英文命令可以直接在这里输入。粘贴中文或网址时，切到 `serial0`，点击终端后按 `Ctrl+Shift+V`。两个标签页共用当前输入行。
+`make window` 默认打开 `ramfb`。等到 `nontty>` 出现，输入 `help` 并按回车。英文命令可以直接在这里输入。粘贴中文或网址时，切到 `serial0`，点击终端后按 `Ctrl+Shift+V`。两个标签页共用当前输入行。
 
-外层 `ttyS0>` 和内层 `ttyS1>` 都支持用 `Backspace` 删除行尾字符。中文一次删除一个字。每行最多 2048 字节，超长的行不会执行。
+外层 `nontty>` 和内层 `ttyS1>` 都支持用 `Backspace` 删除行尾字符。中文一次删除一个字。每行最多 2048 字节，超长的行不会执行。
 
 | 命令 | 用途 |
 | --- | --- |
 | `help` | 显示命令列表 |
+| `desktop` | 在 `make window` 的 `ramfb` 中打开测试桌面 |
 | `status` | 查看运行时间、网卡、文件系统和终端状态 |
 | `vm` 或 `提请内核承接` | 启动下一层内核，在内层用 `exit` 返回 |
 | `reboot` | 重启当前虚拟机 |
 | `shutdown` | 关闭当前虚拟机 |
 
+### 使用测试桌面
+
+运行 `make window`，在 `nontty>` 输入 `desktop` 并按回车。使用 `ramfb` 标签页操作鼠标。单击右侧图标打开窗口，按住标题栏拖动，单击左上角的叉号关闭。顶部的 `Window` 菜单可以找回被遮住的窗口。右上角显示本次开机后的计时。
+
+- **Files** 列出 `longfs.img` 中的文件。单击文件名打开记事本。单击 `Delete` 并确认后，文件会从磁盘删除。
+- **Notes** 输入文件名后按回车，再输入单行正文。用 `Tab` 或单击切换输入框，按退格键删除末尾字符。单击 `Save` 或在正文中按回车写入磁盘。可在 `serial0` 用 `Ctrl+Shift+V` 粘贴中文，结果显示在 `ramfb`。
+- **Terminal** 使用同一个 `nontty>` 命令行。可执行 `ping 10.0.2.2`、`nslookup www.bilibili.com`、`play BV17x411w7KC` 等命令。播放时画面切到全屏，按 `q` 停止并返回桌面。进入内层内核后用 `exit` 返回。
+
+按 `Esc` 或单击右上角的离开图标回到全屏终端。若菜单或确认框已打开，`Esc` 会先关闭它。记事本关闭后保留当前草稿，退出桌面前会提示确认是否放弃未保存的修改。
+
+[桌面输入与窗口管理](desktop.long)、[窗口绘制](windows.long)和[文件与记事本](notes.long)使用龙语编写。[图形模块](media/desktop.c)提供像素、字形、图标绘制。
+
 ### 保存并读回文件
 
-在外层输入以下命令。执行 `reboot` 后，等到 `ttyS0>` 再继续。
+在外层输入以下命令。执行 `reboot` 后，等到 `nontty>` 再继续。
 
 ```text
 write hello.txt 你好，龙语
@@ -73,12 +86,12 @@ play https://www.bilibili.com/video/BV17x411w7KC/?p=2
 运行 `make run` 可以在当前终端用输入法或粘贴中文命令。等待对应提示符出现后再输入下一行。
 
 ```text
-ttyS0> 提请内核承接
+nontty> 提请内核承接
 [内层] 再次输入 vm 或「提请内核承接」启动第三层，输入 exit 退回外层。
 内层 ttyS1> 提请内核承接
 [第三层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。
 内层 ttyS1> exit
-ttyS0>
+nontty>
 ```
 
 每次提请都从镜像恢复客机内存、寄存器和入口。第三层说完就停驻，把串口还给内层。在内层可以再次提请，也可以输入 `exit` 返回外层。普通文本保留原有回显和签收，行尾支持 CR、LF 和 CRLF。
@@ -125,10 +138,10 @@ LONG_TEST_DNS=1 LONG_TEST_VIDEO=BV17x411w7KC python3 -m unittest discover -s tes
 在外层提示符输入以下命令，向虚拟网关发送一次 ICMP Echo Request：
 
 ```text
-ttyS0> ping 10.0.2.2
+nontty> ping 10.0.2.2
 ```
 
-收到匹配的 Echo Reply 后，终端显示 `icmp_seq` 和实际往返时间（微秒），随后回到 `ttyS0>`。每次命令重新查询网关 MAC，计时从提交 ICMP 请求开始。ARP 和 ICMP 各等待一秒，超时会显示对应阶段。当前命令支持的目标是 QEMU 虚拟网关 `10.0.2.2`。
+收到匹配的 Echo Reply 后，终端显示 `icmp_seq` 和实际往返时间（微秒），随后回到 `nontty>`。每次命令重新查询网关 MAC，计时从提交 ICMP 请求开始。ARP 和 ICMP 各等待一秒，超时会显示对应阶段。当前命令支持的目标是 QEMU 虚拟网关 `10.0.2.2`。
 
 [ipv4.long](ipv4.long) 负责 IPv4 组包和校验。[icmp.long](icmp.long) 处理 ICMP 回显。[net.long](net.long) 负责探测 QEMU virt 的 MMIO 插槽、协商特性、建立收发队列和核验 ARP。[platform/dma.rs](platform/dma.rs) 提供对齐的 DMA 内存、定宽读写和内存屏障。
 
@@ -136,10 +149,10 @@ ttyS0> ping 10.0.2.2
 
 ### 查询域名
 
-在外层 `ttyS0>` 输入 `nslookup` 和域名，`make window` 和 `make run` 都支持。
+在外层 `nontty>` 输入 `nslookup` 和域名，`make window` 和 `make run` 都支持。
 
 ```text
-ttyS0> nslookup www.bilibili.com
+nontty> nslookup www.bilibili.com
 ```
 
 内核向 QEMU 的 DNS 服务 `10.0.2.3:53` 发送 UDP 查询。终端每行显示一条 `[DNS] A` 和对应的 IPv4 地址。若宿主机 DNS 返回 `198.18.0.0/15` 范围内的地址，终端会提示这可能是代理映射地址。要查看公网地址，可在宿主机的代理设置中将该域名排除在 Fake IP 规则之外。

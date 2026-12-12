@@ -43,14 +43,14 @@ class ConsoleTest(unittest.TestCase):
                     return data[-640 * 360 * 3:]
 
                 try:
-                    prompt = b"ttyS0> "
+                    prompt = b"nontty> "
                     wait_for(lambda: serial.exists() and prompt in serial.read_bytes())
                     initial = capture("initial.ppm")
                     for key in [*"statux", "backspace", "s", "ret"]:
                         monitor(f"sendkey {key} 10")
                         time.sleep(.04)
                     wait_for(lambda: serial.read_bytes().count(prompt) == 2)
-                    self.assertIn(b"ttyS0 + ramfb 640x360", serial.read_bytes())
+                    self.assertIn(b"nontty + ramfb 640x360", serial.read_bytes())
                     current = capture("status.ppm")
                     self.assertNotEqual(current, initial)
                     # The boot transcript stays above the new output.

@@ -181,7 +181,7 @@ char *_user_strerror(int n, int internal, int *err) {
 // The GTK graphics tab routes key events through a virtio input device.
 // Keep enough buffers posted for a complete EV_KEY + SYN_REPORT batch.
 #define KEYS 32
-static struct {
+struct input_queue {
     struct { uintptr_t addr; uint32_t len; uint16_t flags, next; } desc[KEYS];
     uint16_t flags;
     volatile uint16_t avail;
@@ -190,34 +190,68 @@ static struct {
     volatile uint16_t used;
     struct { uint32_t id, len; } replies[KEYS];
     volatile struct { uint16_t type, code; int32_t value; } events[KEYS];
-} keys;
-static uintptr_t keyboard;
-static uint16_t consumed;
-void keyboard_open(void) {
-    keyboard = virtio_device(18);
-    if (!virtio_begin(keyboard)) { keyboard = 0; return; }
-    REG(keyboard,0x30) = 0;
-    if (REG(keyboard,0x34) < KEYS) { keyboard = 0; return; }
-    REG(keyboard,0x38) = KEYS;
-    REG(keyboard,0x80) = (uintptr_t)keys.desc;
-    REG(keyboard,0x84) = 0;
-    REG(keyboard,0x90) = (uintptr_t)&keys.flags;
-    REG(keyboard,0x94) = 0;
-    REG(keyboard,0xa0) = (uintptr_t)&keys.unused;
-    REG(keyboard,0xa4) = 0;
-    keys.flags = 1;
+    uint16_t consumed;
+    uintptr_t base;
+};
+static struct input_queue keys, tablet;
+
+static void input_open(struct input_queue *q, uintptr_t base) {
+    if (!virtio_begin(base)) return;
+    REG(base,0x30) = 0;
+    if (REG(base,0x34) < KEYS) return;
+    REG(base,0x38) = KEYS;
+    REG(base,0x80) = (uintptr_t)q->desc;
+    REG(base,0x84) = 0;
+    REG(base,0x90) = (uintptr_t)&q->flags;
+    REG(base,0x94) = 0;
+    REG(base,0xa0) = (uintptr_t)&q->unused;
+    REG(base,0xa4) = 0;
+    q->flags = 1;
     for (int i=0; i<KEYS; i++) {
-        keys.desc[i].addr = (uintptr_t)&keys.events[i];
-        keys.desc[i].len = sizeof keys.events[i];
-        keys.desc[i].flags = 2;
-        keys.ids[i] = i;
+        q->desc[i].addr = (uintptr_t)&q->events[i];
+        q->desc[i].len = sizeof q->events[i];
+        q->desc[i].flags = 2;
+        q->ids[i] = i;
     }
-    keys.avail = KEYS;
+    q->avail = KEYS;
     __asm__ volatile("fence iorw, iorw" ::: "memory");
-    REG(keyboard,0x44) = 1;
-    REG(keyboard,0x70) = 15;
-    REG(keyboard,0x50) = 0;
+    REG(base,0x44) = 1;
+    REG(base,0x70) = 15;
+    REG(base,0x50) = 0;
+    q->base = base;
 }
+
+void keyboard_open(void) {
+    for (uintptr_t base = 0x10001000; base <= 0x10008000; base += 4096) {
+        if (REG(base, 0) != 0x74726976 || REG(base, 4) != 2 || REG(base, 8) != 18) continue;
+        // VIRTIO_INPUT_CFG_EV_BITS, EV_ABS. Device order depends on the virt bus.
+        volatile uint8_t *config = (volatile uint8_t *)(base + 0x100);
+        config[1] = 3;
+        config[0] = 0x11;
+        struct input_queue *q = config[2] && (config[8] & 3) == 3 ? &tablet : &keys;
+        if (!q->base) input_open(q, base);
+    }
+}
+
+// Bit 63 distinguishes SYN_REPORT (all zero) from an empty queue.
+static uint64_t next_event(struct input_queue *q) {
+    if (!q->base || q->consumed == q->used) return 0;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    unsigned i = q->consumed++ % KEYS;
+    uint32_t id = q->replies[i].id;
+    if (id >= KEYS) { q->base = 0; return 0; }
+    uint64_t event = (1ULL << 63) | ((uint64_t)q->events[id].type << 48)
+                   | ((uint64_t)q->events[id].code << 32) | (uint32_t)q->events[id].value;
+    q->ids[i] = id;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    q->avail = q->consumed + KEYS;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+    REG(q->base, 0x50) = 0;
+    return event;
+}
+
+uint64_t tablet_event(void) { return next_event(&tablet); }
+uint64_t tablet_ready(void) { return tablet.base != 0; }
 
 // Linux EV_KEY codes from virtio-input, US layout.
 static uint8_t translate(unsigned code, int value) {
@@ -229,6 +263,8 @@ static uint8_t translate(unsigned code, int value) {
     if (code == 54) right = value != 0;
     if (code == 58 && value == 1) caps = !caps;
     if (!value) return 0;
+    if (code == 1) return 27;
+    if (code == 15) return 9;
     if (code == 96) return '\r';
     if (code >= sizeof plain) return 0;
     bool shift = left || right;
@@ -238,21 +274,10 @@ static uint8_t translate(unsigned code, int value) {
 
 uint64_t keyboard_read(uint64_t take) {
     static uint8_t pending;
-    uint16_t start = consumed;
-    while (keyboard && !pending && consumed != keys.used) {
-        __asm__ volatile("fence iorw, iorw" ::: "memory");
-        unsigned i = consumed++ % KEYS;
-        uint32_t id = keys.replies[i].id;
-        if (id >= KEYS) { keyboard = 0; return 0; }
-        if (keys.events[id].type == 1)
-            pending = translate(keys.events[id].code, keys.events[id].value);
-        keys.ids[i] = id;
-    }
-    if (start != consumed) {
-        __asm__ volatile("fence iorw, iorw" ::: "memory");
-        keys.avail = consumed + KEYS;
-        __asm__ volatile("fence iorw, iorw" ::: "memory");
-        REG(keyboard,0x50) = 0;
+    uint64_t event;
+    while (!pending && (event = next_event(&keys))) {
+        if (((event >> 48) & 0x7fff) == 1)
+            pending = translate((event >> 32) & 0xffff, (int32_t)event);
     }
     uint8_t ch = pending;
     if (take) pending = 0;

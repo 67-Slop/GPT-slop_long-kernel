@@ -5,7 +5,7 @@
 #define LINE 18
 #define MARGIN_X 8
 #define MARGIN_Y 9
-#define COLUMNS_PX (WIDTH - 2 * MARGIN_X)
+#define COLUMNS_PX (desktop ? 480 : WIDTH - 2 * MARGIN_X)
 #define ROWS_PX (HEIGHT - 2 * MARGIN_Y)
 #define BG 0x101419
 static _Alignas(4096) struct {
@@ -14,14 +14,12 @@ static _Alignas(4096) struct {
 } screen;
 static uint32_t history[WIDTH * HEIGHT];
 static uint32_t *pixels;
-static unsigned x, y;
+static unsigned x, y, first_shell_row;
+static bool desktop, changed;
 static const uint32_t text[] = {BG, 0x56616c, 0x9faab4, 0xe3e9ef};
 static const uint32_t label[] = {BG, 0x315a58, 0x549e91, 0x80e4c8};
 static const uint32_t *ink = text;
-extern const struct {
-    uint16_t index[65536];
-    uint8_t tile[][64];
-} font;
+
 
 uint64_t video_layout(void) { return (uintptr_t)&screen; }
 
@@ -56,6 +54,7 @@ static void newline(void) {
     ink = text;
     if (y < ROWS_PX) return;
     y -= LINE;
+    if (first_shell_row >= LINE) first_shell_row -= LINE;
     uint32_t *top = pixels + WIDTH * MARGIN_Y;
     memmove(top, top + WIDTH * LINE, WIDTH * y * sizeof *top);
     clear(top + WIDTH * y, WIDTH * LINE);
@@ -68,7 +67,7 @@ static void glyph(unsigned code) {
              || (code >= 0x1f300 && code <= 0x1faff) || (code >= 0x20000 && code <= 0x3fffd);
     unsigned width = wide ? 2 * CELL : CELL;
     if (x + width > COLUMNS_PX) newline();
-    if (x == 0) ink = code == '[' || code == 't' ? label : text;
+    if (x == 0) ink = code == '[' || code == 'n' ? label : text;
     const uint8_t *tile = font.tile[code < 65536 ? font.index[code] : 0];
     uint32_t *row = pixels + (MARGIN_Y + y + 1) * WIDTH + MARGIN_X + x;
     for (unsigned j = 0; j < 16; j++, row += WIDTH) {
@@ -81,7 +80,7 @@ static void glyph(unsigned code) {
 
 // Row 17 is reserved for the cursor, so CR and BS never destroy glyphs.
 static void cursor(uint32_t color) {
-    if (x == COLUMNS_PX) return;
+    if (x >= COLUMNS_PX) return;
     uint32_t *line = pixels + (MARGIN_Y + y + LINE - 1) * WIDTH + MARGIN_X + x;
     for (unsigned i = 0; i < CELL; i++) line[i] = color;
 }
@@ -89,6 +88,7 @@ static void cursor(uint32_t color) {
 uint64_t terminal_put(uint64_t byte) {
     static unsigned code, remaining;
     if (!pixels) return 0;
+    changed = true;
     if (remaining && (byte & 0xc0) == 0x80) {
         code = (code << 6) | (byte & 63);
         if (--remaining) return 0;
@@ -110,4 +110,35 @@ uint64_t terminal_put(uint64_t byte) {
     } else if (code >= 32) glyph(code);
     cursor(label[3]);
     return 1;
+}
+
+// The shell keeps writing to history while the desktop owns ramfb.
+uint64_t desktop_display(uint64_t enable) {
+    if (enable && !desktop) {
+        // Start a fresh viewport on entry, retain it across video and guest sessions.
+        if (enable == 1) first_shell_row = y;
+        terminal_suspend();
+    }
+    if (!enable && desktop) terminal_resume();
+    desktop = enable;
+    return desktop;
+}
+
+uint64_t desktop_changed(void) {
+    bool dirty = changed;
+    changed = false;
+    return dirty;
+}
+
+void desktop_flush(const uint32_t *canvas) {
+    if (desktop) memcpy(screen.pixels, canvas, sizeof screen.pixels);
+}
+
+void desktop_shell(uint32_t *canvas, unsigned left, unsigned top) {
+    if (left + 480 > WIDTH || top + 11 * LINE > HEIGHT) return;
+    unsigned first = y > 10 * LINE ? y - 10 * LINE : 0;
+    if (first < first_shell_row) first = first_shell_row;
+    for (unsigned i = 0; i < 11 * LINE && first + i < y + LINE; i++)
+        memcpy(canvas + (top + i) * WIDTH + left,
+               history + (MARGIN_Y + first + i) * WIDTH + MARGIN_X, 480 * sizeof *canvas);
 }

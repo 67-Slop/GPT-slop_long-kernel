@@ -7,7 +7,19 @@
     "取得本轮画面工作区": ["video_layout", 0],
     "核实本次播放申请": ["video_open", 3],
     "按时交付下一帧": ["video_step", 0],
-    "结束音画交割": ["video_close", 0]
+    "结束音画交割": ["video_close", 0],
+    "取得桌面台账": ["desk_workspace", 0],
+    "核实指针设备就绪": ["tablet_ready", 0],
+    "签收指针原始事件": ["tablet_event", 0],
+    "移交桌面显示权": ["desktop_display", 1],
+    "核对终端有无更新": ["desktop_changed", 0],
+    "填入矩形色块": ["desk_rect", 5],
+    "按给定字节排版": ["desk_text", 8],
+    "公示定宽数值": ["desk_number", 5],
+    "安放像素图样": ["desk_sprite", 4],
+    "投递终端近况": ["desk_shell", 2],
+    "合成指针并交付一屏": ["desk_flip", 2],
+    "暂候下一轮桌面来件": ["desk_wait", 0]
   },
   "exports": {
     "将以太帧递交发送队列": ["long_tx", 3],

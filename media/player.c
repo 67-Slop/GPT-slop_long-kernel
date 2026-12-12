@@ -5,8 +5,6 @@
 #include <libavcodec/avcodec.h>
 #include <libswresample/swresample.h>
 
-#define WIDTH 640
-#define HEIGHT 360
 struct track {
     AVFormatContext *demux;
     AVIOContext *io;
@@ -21,38 +19,13 @@ static struct {
     struct track video, audio;
     SwrContext *resample;
     uint8_t *bytes;
+    uint32_t *pixels;
     int length, periods, played;
     int16_t pcm[8192 * 2];
     int pending, frames, shown;
     uint64_t clock, last_advance, wall_start;
     bool sound, done;
 } movie;
-static _Alignas(4096) struct {
-    uint8_t dma[4096];
-    uint32_t pixels[WIDTH*HEIGHT];
-} screen;
-uint64_t video_layout(void) { return (uintptr_t)&screen; }
-
-extern const uint32_t panels[3][WIDTH*HEIGHT];
-
-uint64_t video_home(void) {
-    keyboard_open();
-    memcpy(screen.pixels,panels[0],sizeof screen.pixels);
-    return 1;
-}
-
-void video_progress(size_t received, size_t total) {
-    static unsigned previous;
-    unsigned fill = received * (WIDTH - 64) / total;
-    if (fill == previous && received) return;
-    previous = fill;
-    for (unsigned row=274; row<279; row++) {
-        uint32_t *pixel = screen.pixels + row*WIDTH + 32;
-        for (unsigned x=0; x<WIDTH-64; x++)
-            pixel[x] = x<fill ? 0x55e1c7 : 0x253246;
-    }
-    __asm__ volatile("fence rw, rw" ::: "memory");
-}
 
 static int read_mp4(void *opaque, uint8_t *dest, int size) {
     struct track *t = opaque;
@@ -164,7 +137,7 @@ static int draw(AVFrame *frame) {
         const uint8_t *luma = frame->data[0]+row*frame->linesize[0];
         const uint8_t *cb = frame->data[1]+(row/2)*frame->linesize[1];
         const uint8_t *cr = frame->data[2]+(row/2)*frame->linesize[2];
-        uint32_t *pixel = screen.pixels + (y+(HEIGHT-height)/2)*WIDTH + (WIDTH-width)/2;
+        uint32_t *pixel = movie.pixels + (y+(HEIGHT-height)/2)*WIDTH + (WIDTH-width)/2;
         for (int x=0;x<width;x++) {
             int sx = source[x];
             int l = 298*(luma[sx]-16)+128, u = cb[sx/2]-128, v = cr[sx/2]-128;
@@ -222,8 +195,6 @@ static int audio_fill(void) {
 uint64_t video_open(uint64_t dev, uint64_t mac, uint64_t arg) {
     reset_cancel();
     memset(&movie,0,sizeof movie);
-    memcpy(screen.pixels,panels[1],sizeof screen.pixels);
-    video_progress(0,1);
     int rc = net_start(dev,(void *)mac);
     if (rc) { report("[播放] 网络初始化失败 %d",rc); return 0; }
     movie.length = fetch_video((void *)arg,&movie.bytes);
@@ -238,10 +209,10 @@ uint64_t video_open(uint64_t dev, uint64_t mac, uint64_t arg) {
     } else if (rc != AVERROR_STREAM_NOT_FOUND) {
         report("[播放] 音轨打开失败 %d",rc); return 0;
     }
-    memset(screen.pixels,0,sizeof screen.pixels);
     AVCodecContext *v = movie.video.codec;
     report("[播放] %s %dx%d - %s - 在 ramfb 观看，按 q 停止。",
            v->codec->name,v->width,v->height,movie.sound ? movie.audio.codec->codec->name : "静音");
+    movie.pixels = terminal_suspend();
     movie.wall_start = movie.last_advance = millis();
     return 1;
 }
@@ -278,7 +249,7 @@ uint64_t video_step(void) {
 
 uint64_t video_close(void) {
     sound_close();
-    memcpy(screen.pixels,panels[movie.done || cancelled() ? 0 : 2],sizeof screen.pixels);
+    terminal_resume();
     if (movie.length > 0) {
         report("[播放] %s - %d/%d 帧，音频 %u ms，用时 %lu ms",
                movie.done ? "完成" : "停止",movie.shown,movie.frames,

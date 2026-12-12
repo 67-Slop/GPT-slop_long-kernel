@@ -18,7 +18,7 @@ REPLY = "本核已逐字退还原件。".encode()
 class SchedulerTests(unittest.TestCase):
     def test_network_boot_scheduling_and_console_handoff(self):
         with subprocess.Popen(
-            ["qemu-system-riscv64", "-machine", "virt", "-smp", "1", "-m", "128M",
+            ["qemu-system-riscv64", "-machine", "virt", "-smp", "1", "-m", "512M",
              "-bios", "default", "-display", "none", "-monitor", "none", "-serial", "stdio",
              "-global", "virtio-mmio.force-legacy=false",
              "-netdev", "user,id=longnet,net=10.0.2.0/24,host=10.0.2.2,dns=10.0.2.3",
@@ -42,6 +42,15 @@ class SchedulerTests(unittest.TestCase):
             try:
                 startup = through(PROMPT)
                 self.assertIn("[网卡] 10.0.2.2 已交回 ARP 应答".encode(), startup)
+                qemu.stdin.write(b"help\r\n")
+                menu = through(PROMPT)
+                for word in (b"status", b"reboot", b"shutdown", b"vm", b"play", b"nslookup", b"write"):
+                    self.assertIn(word, menu)
+                qemu.stdin.write(b"status\n")
+                status = through(PROMPT)
+                self.assertIn(b"virtio-net", status)
+                self.assertIn("[终端] ttyS0\r\n".encode(), status)
+                self.assertIn("[文件] 未挂载".encode(), status)
                 qemu.stdin.write(b"write hello.txt test\n")
                 self.assertIn("[文件] 未挂载".encode(), through(PROMPT))
                 middle = "内层 ttyS1> ".encode()
@@ -88,8 +97,8 @@ class SchedulerTests(unittest.TestCase):
                 self.assertNotIn(middle, through(REPLY))
                 through(PROMPT)
 
-                for ending in (b"\r\n", b"\n"):
-                    qemu.stdin.write(command + ending)
+                for vm_command, ending in ((command, b"\r\n"), (b"vm", b"\n")):
+                    qemu.stdin.write(vm_command + ending)
                     self.assertNotIn(leaf, through(middle))
                     qemu.stdin.write(b"write hello.txt test" + ending)
                     self.assertIn(REPLY, through(middle))
@@ -100,10 +109,16 @@ class SchedulerTests(unittest.TestCase):
                     qemu.stdin.write(b"play BV17x411w7KC" + ending)
                     self.assertIn(REPLY, through(middle))
                     for _ in range(2):
-                        qemu.stdin.write(command + ending)
+                        qemu.stdin.write(vm_command + ending)
                         self.assertEqual(through(middle, 60).count(leaf), 1)
                     qemu.stdin.write("exi错".encode() + b"\x08t" + ending)
                     self.assertNotIn(REPLY, through(PROMPT))
+                qemu.stdin.write(b"shutdown now\n")
+                self.assertIn(REPLY, through(PROMPT))
+                qemu.stdin.write(b"reboot\n")
+                self.assertIn(b"OpenSBI", through(PROMPT))
+                qemu.stdin.write(b"shutdown\r")
+                self.assertEqual(qemu.wait(timeout=5), 0)
             finally:
                 qemu.terminate()
                 try:

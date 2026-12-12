@@ -4,37 +4,46 @@
 
 ## 构建与运行
 
-需要 GNU Make、Python 3.10 或更新版本、Rust 和同级 `GPT-slop_long` 仓库中的 `long_bin`。播放器需要编译器支持 `--rv64gc` 和平台接口。
+需要 GNU Make、Python 3.10 或更新版本、Rust 和同级 `GPT-slop_long` 仓库中的 `long_bin`。编译器需要支持 `--rv64gc` 和平台接口。
 
 在 Ubuntu 上安装依赖后，在项目目录启动窗口。
 
 ```sh
-sudo apt install build-essential qemu-system-riscv qemu-system-gui curl ca-certificates python3-pil fontconfig fonts-noto-cjk
+sudo apt install build-essential qemu-system-riscv qemu-system-gui curl ca-certificates python3-pil fontconfig fonts-dejavu-core fonts-noto-cjk
 rustup target add riscv64imac-unknown-none-elf riscv64gc-unknown-none-elf
 make window
 ```
 
-第一次构建播放器时，[构建脚本](media/deps.sh)下载并校验 FFmpeg、Mbed TLS、lwIP 和 jsmn。系统缺少裸机工具链时，脚本通过 `apt-get download` 获取交叉编译器、Binutils 和 Picolibc，解压到 `build/cross`。构建产物保存在 `build/`。纯串口模式用 `make run`，只需 IMAC 目标和基础工具。
+第一次构建内核时，[构建脚本](media/deps.sh)下载并校验 FFmpeg、Mbed TLS、lwIP 和 jsmn。系统缺少裸机工具链时，脚本通过 `apt-get download` 获取交叉编译器、Binutils 和 Picolibc，解压到 `build/cross`。构建产物保存在 `build/`。
 
-### 保存并读回文件
+`make window` 和 `make run` 都启动 `build/boot.elf`，为客机分配 512 MiB 内存，共用 `longfs.img`。切换启动方式前，先用 `shutdown` 退出当前实例。
 
-运行 `make tty-window` 直接打开 QEMU 串口窗口，无需构建播放器。点击 `serial0` 的黑色区域，等待 `ttyS0>` 出现，输入命令或用 `Ctrl+Shift+V` 粘贴，按回车执行。
+### 使用命令行
 
-`make run`、`make tty-window` 和 `make window` 共用 `longfs.img`。切换前先退出当前实例。终端版按 `Ctrl+A` 再按 `X`，窗口版直接关闭窗口。
+`make window` 默认打开 `ramfb`。等到 `ttyS0>` 出现，输入 `help` 并按回车。英文命令可以直接在这里输入。粘贴中文或网址时，切到 `serial0`，点击终端后按 `Ctrl+Shift+V`。两个标签页共用当前输入行。
 
 外层 `ttyS0>` 和内层 `ttyS1>` 都支持用 `Backspace` 删除行尾字符。中文一次删除一个字。每行最多 2048 字节，超长的行不会执行。
 
-在外层 `ttyS0>` 逐行输入以下命令。
+| 命令 | 用途 |
+| --- | --- |
+| `help` | 显示命令列表 |
+| `status` | 查看运行时间、网卡、文件系统和终端状态 |
+| `vm` 或 `提请内核承接` | 启动下一层内核，在内层用 `exit` 返回 |
+| `reboot` | 重启当前虚拟机 |
+| `shutdown` | 关闭当前虚拟机 |
+
+### 保存并读回文件
+
+在外层输入以下命令。执行 `reboot` 后，等到 `ttyS0>` 再继续。
 
 ```text
 write hello.txt 你好，龙语
+reboot
 ls
 cat hello.txt
 ```
 
-看到“已写入并刷盘”后，退出并重新启动，输入 `cat hello.txt`，应显示 `你好，龙语`。
-
-首次启动时会在项目根目录自动创建 `longfs.img`。重新编译会保留文件。退出 QEMU 后可复制这个镜像备份，删除镜像会丢失所有文件。
+看到 `你好，龙语` 即表示重启后读回成功。首次启动时会在项目根目录自动创建 `longfs.img`。重新编译会保留文件。退出 QEMU 后可复制这个镜像备份，删除镜像会丢失所有文件。
 
 - `write` 创建文件或覆盖同名文件。省略正文会写入空文件。
 - `ls` 列出文件名，`cat` 显示文件内容。
@@ -45,9 +54,7 @@ cat hello.txt
 
 ### 播放 B 站视频
 
-1. 点击 QEMU 窗口上方的 `serial0`，等到外层 `ttyS0>` 提示符。
-2. 输入 `play BV17x411w7KC` 或粘贴完整命令，按回车。支持 `Ctrl+Shift+V` 和 `Ctrl+Shift+Insert`。
-3. 切换到 `ramfb` 查看接收进度。视频收齐后自动播放，按 `q` 可取消接收或停止播放。
+在 `make window` 的外层输入 `play BV17x411w7KC` 并按回车。终端会在同一行刷新接收百分比和数据量。下载完成后，`ramfb` 自动显示视频。按 `q` 取消下载或停止播放。播放结束后恢复命令记录和提示符。
 
 完整链接可带 `?p=` 指定分集。以下命令播放第二集。
 
@@ -55,7 +62,7 @@ cat hello.txt
 play https://www.bilibili.com/video/BV17x411w7KC/?p=2
 ```
 
-当前请求 B 站的低清晰度单文件 MP4，支持 H.264 和 AAC。文件上限为 384 MiB。需要登录、付费或只提供分离音视频流的内容暂不支持。无法播放时切回 `serial0` 查看原因。
+当前请求 B 站的低清晰度单文件 MP4，支持 H.264 和 AAC。文件上限为 384 MiB。需要登录、付费或只提供分离音视频流的内容暂不支持。无法播放时，终端会显示原因。
 
 [播放调度](play.long)、[显示驱动](screen.long)和[网卡收发](net.long)由龙语实现。[媒体模块](media/)静态链接到客机，由客机完成 HTTPS 请求、MP4 解封装、音视频解码和声卡输出。检测到本地 PipeWire 套接字时，窗口默认使用原生 PipeWire，否则使用 PulseAudio。可用 `make window AUDIO=pa` 手动选择 PulseAudio。
 
@@ -65,7 +72,7 @@ play https://www.bilibili.com/video/BV17x411w7KC/?p=2
 
 ```text
 ttyS0> 提请内核承接
-[内层] 再次输入「提请内核承接」启动第三层，输入 exit 退回外层。
+[内层] 再次输入 vm 或「提请内核承接」启动第三层，输入 exit 退回外层。
 内层 ttyS1> 提请内核承接
 [第三层串口] 本核已取得发言权。需要注意的是，能开口不代表具备调度能力。
 内层 ttyS1> exit
@@ -84,22 +91,22 @@ ttyS0>
 
 | 命令 | 用途 |
 | --- | --- |
-| `make tty-window` | 构建串口版内核并打开 QEMU 串口窗口 |
-| `make window` | 构建并启动图形播放器和串口 |
-| `make player` | 构建 `build/player.elf` |
-| `make run` | 在当前终端查看串口，按 `Ctrl+A` 后按 `X` 退出 |
+| `make tty-window` | 兼容入口，等同于 `make window` |
+| `make window` | 启动带命令行和视频播放的 QEMU 窗口 |
+| `make player` | 兼容入口，将 `build/player.elf` 链接到 `boot.elf` |
+| `make run` | 在当前终端启动，无视频设备，按 `Ctrl+A` 后按 `X` 可退出 |
 | `make` | 构建 `build/boot.elf` |
 | `make check` | 检查外层和内层龙语源码 |
-| `make clean` | 清理内核和播放器构建产物，保留 `longfs.img`、交叉工具链、下载缓存和已编译的第三方库 |
+| `make clean` | 清理内核构建产物，保留 `longfs.img`、交叉工具链、下载缓存和已编译的第三方库 |
 
 默认优先使用同级 `GPT-slop_long` 仓库中的 `long_bin`，也可以将编译器放入 PATH，或用 `LONG_BIN` 指定可执行文件路径。
 
 ### 播放验证
 
-构建两个镜像后，下面的命令会在独立的 QEMU 进程中测试串口、DNS 和完整播放。播放测试从虚拟显示器采样，检查声卡录音、交付帧数、时长和播放后的网络响应，结束后删除临时画面和录音。
+下面的命令会在独立的 QEMU 进程中测试串口、DNS 和完整播放。播放测试从虚拟显示器采样，检查声卡录音、交付帧数、时长和播放后的网络响应，结束后删除临时画面和录音。
 
 ```sh
-make build player
+make build
 LONG_TEST_DNS=1 LONG_TEST_VIDEO=BV17x411w7KC python3 -m unittest discover -s tests
 ```
 
@@ -141,7 +148,7 @@ ttyS0> nslookup www.bilibili.com
 
 ## 三层内核
 
-- 外层入口和调度循环在 [boot.long](boot.long)。[command.long](command.long) 缓存当前输入行，按回车后匹配命令并提取参数。[uart.long](uart.long) 通过 UART0 收发字节。
+- 外层入口和调度循环在 [boot.long](boot.long)。[command.long](command.long) 缓存当前输入行，按回车后匹配命令并提取参数。[console.long](console.long) 处理系统命令和终端输入输出。[uart.long](uart.long) 通过 UART0 收发字节，[画面终端](media/terminal.c) 在 `ramfb` 同步显示。
 - [guest/middle.long](guest/middle.long) 是内层内核。构建时，`long_bin build --rv64i` 将它和 [vm.long](vm.long) 编入 `build/middle.elf`，随后嵌入外层。内层有 256 KiB 客机 RAM。它从自己的虚拟 UART 读取第二句命令。
 - 第三层使用最早的 [龙语源码](guest/boot.long) 和当时生成的 [ELF](guest/first-boot.elf)，分配 64 KiB RAM。内层解释这份 ELF 的整数及压缩指令。第三层写入的字节经过内层和外层的虚拟 UART 到达终端，执行 `wfi` 后结束本次运行。
 

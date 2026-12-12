@@ -19,9 +19,9 @@ libs := $(ff)/libavformat/libavformat.a $(ff)/libavcodec/libavcodec.a $(ff)/libs
 .PHONY: link
 link: $(base)/platform/kernel.ld
 
-$(base)/platform/kernel.ld: media/kernel.ld media/Makefile $(objects) $(base)/panels.o $(base)/certs.o $(libs)
+$(base)/platform/kernel.ld: media/kernel.ld media/Makefile $(objects) $(base)/font.o $(base)/certs.o $(libs)
 	@mkdir -p "$(@D)"
-	{ cat "$<"; echo 'GROUP($(objects) $(base)/panels.o $(base)/certs.o $(libs))'; } > "$@"
+	{ cat "$<"; echo 'GROUP($(objects) $(base)/font.o $(base)/certs.o $(libs))'; } > "$@"
 
 $(base)/%.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
@@ -31,8 +31,8 @@ $(base)/certs.o: /etc/ssl/certs/ca-certificates.crt
 
 -include $(objects:.o=.d)
 
-$(base)/panels.bin: media/panel.py
+$(base)/font.bin: media/font.py
 	python3 "$<" "$@"
 
-$(base)/panels.o: $(base)/panels.bin
-	printf '.section .rodata.panels,"a"\n.balign 4\n.globl panels\npanels:\n.incbin "$<"\n' | $(CC) -march=rv64gc -mabi=lp64d -x assembler -c -o "$@" -
+$(base)/font.o: $(base)/font.bin
+	printf '.section .rodata.font,"a"\n.balign 4\n.globl font\nfont:\n.incbin "$<"\n' | $(CC) -march=rv64gc -mabi=lp64d -x assembler -c -o "$@" -

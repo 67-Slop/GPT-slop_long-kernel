@@ -11,6 +11,7 @@ static int uart_put(char ch, FILE *file) {
     if (ch == '\n') uart_put('\r', file);
     while (!(UART[5] & 32)) {}
     UART[0] = ch;
+    terminal_put((uint8_t)ch);
     return 0;
 }
 
@@ -19,7 +20,29 @@ FILE *const stdout = &output;
 FILE *const stderr = &output;
 FILE *const stdin = NULL;
 
+static bool progress_line;
+
+void video_progress(size_t received, size_t total) {
+    static uint64_t last;
+    uint64_t now = millis();
+    if (!total || (received && received < total && now - last < 150)) return;
+    last = now;
+    progress_line = true;
+    char bar[25];
+    unsigned filled = received * 24 / total;
+    memset(bar, '-', 24);
+    memset(bar, '#', filled > 24 ? 24 : filled);
+    bar[24] = 0;
+    printf("\r[接收] [%s] %3u%%  %6u / %6u KiB  q 取消", bar,
+           (unsigned)(received * 100 / total), (unsigned)(received / 1024),
+           (unsigned)(total / 1024));
+}
+
 void report(const char *format, ...) {
+    if (progress_line) {
+        putchar('\n');
+        progress_line = false;
+    }
     va_list args;
     va_start(args, format);
     vprintf(format, args);
@@ -28,13 +51,15 @@ void report(const char *format, ...) {
 }
 
 static bool stopped;
-static bool exit_key(void);
-void reset_cancel(void) { exit_key(); stopped = false; }
+uint64_t keyboard_read(uint64_t take);
+void reset_cancel(void) { stopped = false; }
 bool cancelled(void) {
-    if (exit_key()) stopped = true;
+    uint64_t key;
+    while ((key = keyboard_read(1)))
+        if (key == 'q' || key == 'Q') stopped = true;
     if (UART[5] & 1) {
         uint8_t key = UART[0];
-        if (key == 'q' || key == 3) stopped = true;
+        if (key == 'q' || key == 'Q' || key == 3) stopped = true;
     }
     return stopped;
 }
@@ -194,22 +219,52 @@ void keyboard_open(void) {
     REG(keyboard,0x50) = 0;
 }
 
-static bool exit_key(void) {
-    bool stop = false;
-    if (!keyboard || consumed == keys.used) return false;
-    uint16_t end = keys.used;
-    __asm__ volatile("fence iorw, iorw" ::: "memory");
-    while (consumed != end) {
+// Linux EV_KEY codes from virtio-input, US layout.
+static uint8_t translate(unsigned code, int value) {
+    static const char plain[] = "\0\0" "1234567890-=\b\0qwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
+    static const char upper[] = "\0\0" "!@#$%^&*()_+\b\0QWERTYUIOP{}\r\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
+    _Static_assert(sizeof plain == sizeof upper, "key maps must have equal length");
+    static bool left, right, caps;
+    if (code == 42) left = value != 0;
+    if (code == 54) right = value != 0;
+    if (code == 58 && value == 1) caps = !caps;
+    if (!value) return 0;
+    if (code == 96) return '\r';
+    if (code >= sizeof plain) return 0;
+    bool shift = left || right;
+    if (caps && plain[code] >= 'a' && plain[code] <= 'z') shift = !shift;
+    return shift ? upper[code] : plain[code];
+}
+
+uint64_t keyboard_read(uint64_t take) {
+    static uint8_t pending;
+    uint16_t start = consumed;
+    while (keyboard && !pending && consumed != keys.used) {
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
         unsigned i = consumed++ % KEYS;
         uint32_t id = keys.replies[i].id;
-        if (id >= KEYS) { keyboard = 0; return false; }
-        if (keys.events[id].type == 1 && keys.events[id].code == 16 && keys.events[id].value == 1)
-            stop = true;
+        if (id >= KEYS) { keyboard = 0; return 0; }
+        if (keys.events[id].type == 1)
+            pending = translate(keys.events[id].code, keys.events[id].value);
         keys.ids[i] = id;
     }
-    __asm__ volatile("fence iorw, iorw" ::: "memory");
-    keys.avail = consumed + KEYS;
-    __asm__ volatile("fence iorw, iorw" ::: "memory");
-    REG(keyboard,0x50) = 0;
-    return stop;
+    if (start != consumed) {
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        keys.avail = consumed + KEYS;
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        REG(keyboard,0x50) = 0;
+    }
+    uint8_t ch = pending;
+    if (take) pending = 0;
+    return ch;
+}
+
+// OpenSBI SRST, function 0. Successful requests do not return.
+uint64_t system_reset(uint64_t type) {
+    register uintptr_t a0 __asm__("a0") = type;
+    register uintptr_t a1 __asm__("a1") = 0;
+    register uintptr_t a6 __asm__("a6") = 0;
+    register uintptr_t a7 __asm__("a7") = 0x53525354;
+    __asm__ volatile("ecall" : "+r"(a0), "+r"(a1) : "r"(a6), "r"(a7) : "memory");
+    return a0;
 }

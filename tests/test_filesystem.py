@@ -25,7 +25,7 @@ class FilesystemTests(unittest.TestCase):
     @contextmanager
     def boot(self, mounted=True):
         args = [
-            "qemu-system-riscv64", "-machine", "virt", "-m", "128M", "-bios", "default",
+            "qemu-system-riscv64", "-machine", "virt", "-m", "512M", "-bios", "default",
             "-display", "none", "-monitor", "none", "-serial", "stdio",
             "-global", "virtio-mmio.force-legacy=false",
             "-drive", f"if=none,id=longdisk,format=raw,file={self.disk}",

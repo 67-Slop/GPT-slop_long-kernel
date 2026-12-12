@@ -1,4 +1,4 @@
-"""Optional end-to-end test. Run against a built player and a public Bilibili BV."""
+"""Optional end-to-end test. Run against the unified kernel and a public Bilibili BV."""
 from array import array
 import json
 import os
@@ -15,7 +15,7 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 VIDEO = os.environ.get("LONG_TEST_VIDEO")
-ELF = ROOT / "build/player.elf"
+ELF = ROOT / "build/boot.elf"
 
 
 @unittest.skipUnless(VIDEO, "set LONG_TEST_VIDEO to a public BV number or URL")
@@ -102,6 +102,8 @@ class VideoTest(unittest.TestCase):
                 print(result, f"Distinct detailed frames: {len(frames)}", flush=True)
                 self.assertIn("ttyS0> ", result)
                 self.assertNotIn("[后台]",result)
+                self.assertIn("\r[接收] [------------------------]   0%", result)
+                self.assertIn("\r[接收] [########################] 100%", result)
                 self.assertGreaterEqual(len(frames),3)
                 done = re.search(r"完成 - (\d+)/(\d+) 帧，音频 (\d+) ms，用时 (\d+) ms",result)
                 self.assertIsNotNone(done)

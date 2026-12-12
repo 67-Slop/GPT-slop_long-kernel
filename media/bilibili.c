@@ -105,6 +105,7 @@ int fetch_video(const uint8_t *input, uint8_t **out) {
         int value = i ? child(field(first,"backup_url"),NULL,i-1) : field(first,"url");
         if (value < 0) break;
         if (!url_value(value,url)) continue;
+        video_progress(0, size);
         int received = download(url,buf,size,SITE,video_progress);
         if (received == size) { *out = buf; return received; }
     }

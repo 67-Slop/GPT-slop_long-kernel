@@ -1,6 +1,9 @@
 {
   "imports": {
-    "公示本席观影办法": ["video_home", 0],
+    "开通画面终端": ["terminal_open", 0],
+    "在画面同步串口字节": ["terminal_put", 1],
+    "查询键盘待办字节": ["keyboard_read", 1],
+    "向固件提请结束本轮值班": ["system_reset", 1],
     "取得本轮画面工作区": ["video_layout", 0],
     "核实本次播放申请": ["video_open", 3],
     "按时交付下一帧": ["video_step", 0],

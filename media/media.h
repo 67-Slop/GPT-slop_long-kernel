@@ -31,3 +31,9 @@ void sound_close(void);
 int sound_progress(void);
 bool sound_push(const int16_t *samples);
 void keyboard_open(void);
+
+#define WIDTH 640
+#define HEIGHT 360
+uint64_t terminal_put(uint64_t byte);
+uint32_t *terminal_suspend(void);
+void terminal_resume(void);
